@@ -15,11 +15,12 @@ dependencies = [
     "uvicorn[standard]>=0.24.0",
     "websockets>=12.0",
     
-    # 音频处理
-    "faster-whisper>=1.0.0",
+    # 音频处理 - SenseVoice
+    "funasr>=1.0.0",
     "torch>=2.0.0",
     "torchaudio>=2.0.0",
     "numpy>=1.24.0,<2.0.0",
+    "modelscope>=1.9.0",
     
     # HTTP客户端
     "aiohttp>=3.8.0",

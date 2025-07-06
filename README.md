@@ -4,9 +4,11 @@
 
 ## 功能特性
 
-- 🎤 **实时语音识别**：使用OpenAI Whisper进行高质量语音转文字
+- 🎤 **高效语音识别**：使用阿里巴巴SenseVoice模型
+- 🌍 **多语言支持**：支持中文、英文、日文、韩文、粤语等多种语言
+- 🎭 **情感识别**：内置语音情感识别和音频事件检测功能
 - 🤖 **本地大模型**：集成Ollama :14b模型进行智能对话
-- 🌐 **WebSocket实时通信**：支持实时音频流处理
+- 🌐 **WebSocket实时通信**：支持实时音频流处理和状态反馈
 - 💾 **对话记忆**：智能对话上下文管理
 - 🎯 **易于部署**：使用uv包管理器，一键安装依赖
 
@@ -26,8 +28,12 @@
 curl -LsSf https://astral.sh/uv/install.sh | sh
 ```
 
-安装项目依赖：
+**首次安装或从Whisper升级：**
 ```bash
+# 运行升级脚本（推荐）
+python update_dependencies.py
+
+# 或者手动安装
 uv sync
 ```
 
@@ -72,9 +78,9 @@ MYVOICE_PORT=8000
 MYVOICE_OLLAMA_URL=http://localhost:11434
 MYVOICE_OLLAMA_MODEL=qwen3:14b
 
-# Whisper模型配置
-MYVOICE_WHISPER_MODEL=base
-MYVOICE_WHISPER_LANGUAGE=zh
+# SenseVoice模型配置
+MYVOICE_SENSEVOICE_MODEL=iic/SenseVoiceSmall
+MYVOICE_SENSEVOICE_LANGUAGE=auto
 ```
 
 ### 4. 启动应用
@@ -141,20 +147,24 @@ curl http://localhost:8000/health
 |--------|--------|------|
 | `MYVOICE_PORT` | 8000 | 服务器端口 |
 | `MYVOICE_OLLAMA_URL` | http://localhost:11434 | Ollama服务地址 |
-| `MYVOICE_OLLAMA_MODEL` | :14b | Ollama模型名称 |
-| `MYVOICE_WHISPER_MODEL` | base | Whisper模型大小 |
-| `MYVOICE_WHISPER_LANGUAGE` | zh | 语音识别语言 |
+| `MYVOICE_OLLAMA_MODEL` | qwen3:14b | Ollama模型名称 |
+| `MYVOICE_SENSEVOICE_MODEL` | iic/SenseVoiceSmall | SenseVoice模型名称 |
+| `MYVOICE_SENSEVOICE_LANGUAGE` | auto | 语音识别语言(auto/zh/en/yue/ja/ko) |
+| `MYVOICE_SENSEVOICE_USE_VAD` | true | 是否使用语音活动检测 |
 | `MYVOICE_MEMORY_WINDOW` | 10 | 对话记忆窗口大小 |
 
-### Whisper模型选择
+### SenseVoice模型选择
 
-| 模型 | 参数量 | 内存使用 | 速度 | 质量 |
-|------|--------|----------|------|------|
-| tiny | 39M | ~1GB | 最快 | 较低 |
-| base | 74M | ~1GB | 快 | 中等 |
-| small | 244M | ~2GB | 中等 | 较好 |
-| medium | 769M | ~5GB | 较慢 | 好 |
-| large | 1550M | ~10GB | 最慢 | 最好 |
+| 模型 | 大小 | 支持语言 | 特性 | 推荐用途 |
+|------|------|----------|------|----------|
+| iic/SenseVoiceSmall | ~220M | 中文、英文、日文、韩文、粤语 | 低延迟、情感识别、事件检测 | 实时应用、快速响应 |
+| iic/SenseVoiceLarge | ~1.2G | 50+种语言 | 高精度、更多语言支持 | 高精度转录、多语言场景 |
+
+**SenseVoice相比Whisper的优势：**
+- ⚡ **速度更快**：推理速度比Whisper-Large快15倍
+- 🎯 **精度更高**：在中文和粤语识别上表现更优
+- 🎭 **额外功能**：内置情感识别和音频事件检测
+- 🌐 **语言检测**：自动检测音频语言类型
 
 ## 开发指南
 
@@ -195,6 +205,47 @@ uv run mypy *.py
 ```bash
 uv run pytest
 ```
+
+## 🔄 从Whisper升级到SenseVoice
+
+如果您之前使用的是Whisper版本，请按以下步骤升级：
+
+### 自动升级（推荐）
+
+```bash
+# 运行升级脚本
+python update_dependencies.py
+```
+
+### 手动升级
+
+1. **更新依赖**：
+```bash
+uv sync
+```
+
+2. **配置更改**：
+更新`.env`文件中的配置：
+```env
+# 将原有的Whisper配置
+# MYVOICE_WHISPER_MODEL=base
+# MYVOICE_WHISPER_LANGUAGE=zh
+
+# 改为SenseVoice配置
+MYVOICE_SENSEVOICE_MODEL=iic/SenseVoiceSmall
+MYVOICE_SENSEVOICE_LANGUAGE=auto
+```
+
+3. **首次运行**：
+启动时会自动下载SenseVoice模型（约220MB），请确保网络连接正常。
+
+### 升级后的变化
+
+- ✅ **更快的识别速度**：处理速度提升15倍
+- ✅ **更好的中文支持**：专门优化的中文识别能力
+- ✅ **自动语言检测**：无需手动指定语言
+- ✅ **新增功能**：情感识别和音频事件检测
+- ✅ **更低的延迟**：非自回归架构带来更快响应
 
 ## 故障排除
 

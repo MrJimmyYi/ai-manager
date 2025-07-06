@@ -29,10 +29,13 @@ class AppConfig(BaseSettings):
     ollama_max_tokens: int = Field(default=2048, description="最大token数")
     ollama_timeout: int = Field(default=60, description="请求超时时间(秒)")
     
-    # Whisper模型配置
-    whisper_model: str = Field(default="base", description="Whisper模型大小")
-    whisper_language: str = Field(default="zh", description="语言代码")
-    whisper_device: str = Field(default="auto", description="设备类型")
+    # SenseVoice模型配置
+    sensevoice_model: str = Field(default="iic/SenseVoiceSmall", description="SenseVoice模型名称")
+    sensevoice_language: str = Field(default="auto", description="识别语言: auto, zh, en, yue, ja, ko")
+    sensevoice_device: str = Field(default="auto", description="设备类型")
+    sensevoice_use_vad: bool = Field(default=True, description="是否使用语音活动检测")
+    sensevoice_max_segment_time: int = Field(default=30000, description="VAD最大分段时间(毫秒)")
+    sensevoice_use_itn: bool = Field(default=True, description="是否使用逆文本标准化")
     
     # 对话记忆配置
     memory_window: int = Field(default=10, description="对话记忆窗口大小")
@@ -84,12 +87,15 @@ def get_ollama_config() -> dict:
         "timeout": config.ollama_timeout,
     }
 
-def get_whisper_config() -> dict:
-    """获取Whisper配置"""
+def get_sensevoice_config() -> dict:
+    """获取SenseVoice配置"""
     return {
-        "model": config.whisper_model,
-        "language": config.whisper_language,
-        "device": config.whisper_device,
+        "model": config.sensevoice_model,
+        "language": config.sensevoice_language,
+        "device": config.sensevoice_device,
+        "use_vad": config.sensevoice_use_vad,
+        "max_segment_time": config.sensevoice_max_segment_time,
+        "use_itn": config.sensevoice_use_itn,
     }
 
 def get_server_config() -> dict:
@@ -118,7 +124,7 @@ def print_config():
     print(f"服务器地址: {config.host}:{config.port}")
     print(f"Ollama地址: {config.ollama_url}")
     print(f"Ollama模型: {config.ollama_model}")
-    print(f"Whisper模型: {config.whisper_model}")
+    print(f"SenseVoice模型: {config.sensevoice_model}")
     print(f"记忆窗口: {config.memory_window}")
     print(f"日志级别: {config.log_level}")
     print("=========================") 

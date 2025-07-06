@@ -33,7 +33,7 @@ app = FastAPI(
 )
 
 # 初始化组件
-audio_processor = AudioProcessor(model_name=config.whisper_model)
+audio_processor = AudioProcessor(model_name=config.sensevoice_model)
 llm_handler = LLMHandler(
     model_name=config.ollama_model,
     ollama_url=config.ollama_url,
