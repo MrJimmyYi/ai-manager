@@ -53,25 +53,58 @@ def check_dependencies():
         import fastapi
         import uvicorn
         print("✅ 核心依赖检查通过")
+        
+        # 检查TTS相关依赖
+        try:
+            import soundfile
+            import torchaudio
+            import transformers
+            print("✅ TTS依赖检查通过")
+        except ImportError as e:
+            print(f"⚠️  TTS依赖缺失：{e}")
+            print("请运行：python install_tts.py")
+        
+        # 检查ChatTTS（可选）
+        try:
+            import ChatTTS
+            print("✅ ChatTTS可用")
+        except ImportError:
+            print("⚠️  ChatTTS未安装，TTS功能将不可用")
+            print("请运行：python install_tts.py")
+        
         return True
     except ImportError as e:
-        print(f"❌ 缺少依赖：{e}")
+        print(f"❌ 缺少核心依赖：{e}")
         print("请运行：uv sync")
         return False
 
 def install_dependencies():
     """安装依赖"""
-    print("正在安装依赖...")
+    print("正在安装核心依赖...")
     try:
         subprocess.run(["uv", "sync"], check=True)
-        print("✅ 依赖安装成功")
+        print("✅ 核心依赖安装成功")
         return True
     except subprocess.CalledProcessError:
-        print("❌ 依赖安装失败")
+        print("❌ 核心依赖安装失败")
         return False
     except FileNotFoundError:
         print("❌ 未找到uv命令")
         print("请先安装uv：curl -LsSf https://astral.sh/uv/install.sh | sh")
+        return False
+
+def install_tts_dependencies():
+    """安装TTS依赖"""
+    print("正在安装TTS依赖...")
+    try:
+        subprocess.run([sys.executable, "install_tts.py"], check=True)
+        print("✅ TTS依赖安装成功")
+        return True
+    except subprocess.CalledProcessError:
+        print("❌ TTS依赖安装失败")
+        return False
+    except FileNotFoundError:
+        print("❌ 未找到install_tts.py脚本")
         return False
 
 def create_env_file():
@@ -94,6 +127,10 @@ MYVOICE_OLLAMA_MODEL=qwen3:14b
 MYVOICE_SENSEVOICE_MODEL=iic/SenseVoiceSmall
 MYVOICE_SENSEVOICE_LANGUAGE=auto
 MYVOICE_SENSEVOICE_USE_VAD=true
+MYVOICE_CHATTTS_TEMPERATURE=0.3
+MYVOICE_CHATTTS_TOP_P=0.7
+MYVOICE_CHATTTS_TOP_K=20
+MYVOICE_TTS_ENABLED=true
 MYVOICE_LOG_LEVEL=INFO
 """
             env_file.write_text(env_content)
@@ -108,12 +145,18 @@ def start_application():
         # 直接运行主模块
         from main import main
         main()
-    except ImportError:
-        print("❌ 无法导入main模块")
+    except ImportError as e:
+        print(f"❌ 无法导入main模块：{e}")
         print("请确保已正确安装依赖")
+        print("核心依赖：uv sync")
+        print("TTS依赖：python install_tts.py")
         return False
     except Exception as e:
         print(f"❌ 启动应用失败：{e}")
+        print("请检查：")
+        print("1. 是否有足够的内存（建议8GB+）")
+        print("2. 是否有足够的磁盘空间")
+        print("3. 网络连接是否正常（用于下载模型）")
         return False
 
 def main():
@@ -128,9 +171,22 @@ def main():
     
     # 检查依赖
     if not check_dependencies():
-        print("\n正在尝试安装依赖...")
+        print("\n正在尝试安装核心依赖...")
         if not install_dependencies():
             sys.exit(1)
+        
+        # 提示安装TTS依赖
+        print("\n⚠️  注意：如需使用TTS功能，请运行：")
+        print("python install_tts.py")
+        print("或者将 MYVOICE_TTS_ENABLED 设置为 false 来禁用TTS功能")
+        
+        # 询问是否要安装TTS依赖
+        answer = input("\n是否现在安装TTS依赖？(y/N): ").strip().lower()
+        if answer == 'y':
+            if install_tts_dependencies():
+                print("✅ TTS依赖安装完成")
+            else:
+                print("❌ TTS依赖安装失败，可稍后手动安装")
     
     # 创建环境变量文件
     create_env_file()

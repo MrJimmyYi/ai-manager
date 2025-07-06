@@ -9,34 +9,35 @@ dependencies = [
     "langchain>=0.1.0",
     "langchain-ollama>=0.1.0",
     "langchain-core>=0.1.0",
-    
     # Web服务
     "fastapi>=0.104.0",
     "uvicorn[standard]>=0.24.0",
     "websockets>=12.0",
-    
     # 音频处理 - SenseVoice
     "funasr>=1.0.0",
     "torch>=2.0.0",
     "torchaudio>=2.0.0",
     "numpy>=1.24.0,<2.0.0",
     "modelscope>=1.9.0",
-    
+    # TTS处理 - ChatTTS相关依赖
+    "soundfile>=0.12.0",
+    "librosa>=0.10.0",
+    "transformers>=4.30.0",
     # HTTP客户端
     "aiohttp>=3.8.0",
     "httpx>=0.24.0",
-    
     # 数据处理
     "pydantic>=2.0.0",
     "pydantic-settings>=2.0.0",
     "python-multipart>=0.0.6",
-    
     # 日志和工具
     "python-json-logger>=2.0.0",
     "python-dotenv>=1.0.0",
-    
     # 其他
     "typing-extensions>=4.0.0",
+    "pip>=25.1.1",
+
+    "chattts>=0.2.4",
 ]
 
 [project.optional-dependencies]
@@ -56,7 +57,7 @@ requires = ["setuptools>=61.0.0", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
-py-modules = ["main", "audio_processor", "llm_handler", "websocket_manager", "config"]
+py-modules = ["main", "audio_processor", "tts_processor", "llm_handler", "websocket_manager", "config"]
 
 [tool.setuptools.package-data]
 "*" = ["*.json", "*.yaml", "*.yml"]

@@ -16,7 +16,7 @@ from typing import Dict, List
 from audio_processor import AudioProcessor
 from llm_handler import LLMHandler
 from websocket_manager import WebSocketManager
-from config import config, print_config
+from config import config, print_config, get_chattts_config
 
 # 配置日志
 logging.basicConfig(
@@ -24,6 +24,15 @@ logging.basicConfig(
     format=config.log_format
 )
 logger = logging.getLogger(__name__)
+
+# 尝试导入ChatTTS处理器，如果失败则设为None
+try:
+    from tts_processor import TTSProcessor
+    TTS_AVAILABLE = True
+except ImportError as e:
+    logger.warning(f"ChatTTS处理器不可用: {e}")
+    TTSProcessor = None
+    TTS_AVAILABLE = False
 
 # 创建FastAPI应用
 app = FastAPI(
@@ -41,6 +50,27 @@ llm_handler = LLMHandler(
     temperature=config.ollama_temperature,
     memory_window=config.memory_window
 )
+tts_processor = None
+if config.tts_enabled and TTS_AVAILABLE and TTSProcessor:
+    try:
+        chattts_config = get_chattts_config()
+        tts_processor = TTSProcessor(
+            speaker_idx=chattts_config["speaker_idx"],
+            temperature=chattts_config["temperature"],
+            top_p=chattts_config["top_p"],
+            top_k=chattts_config["top_k"],
+            device=chattts_config["device"],
+            sample_rate=chattts_config["sample_rate"],
+            compile=chattts_config["compile"]
+        )
+        logger.info("ChatTTS处理器初始化成功")
+    except Exception as e:
+        logger.error(f"ChatTTS处理器初始化失败: {e}")
+        tts_processor = None
+elif not config.tts_enabled:
+    logger.info("TTS功能已禁用")
+else:
+    logger.warning("ChatTTS依赖不可用，TTS功能将不可用")
 websocket_manager = WebSocketManager()
 
 @app.get("/")
@@ -61,6 +91,20 @@ async def read_root():
             .user-message { background-color: #e3f2fd; }
             .ai-message { background-color: #f1f8e9; }
             .transcription { background-color: #fff3e0; }
+            .audio-controls { margin-top: 8px; display: flex; align-items: center; gap: 10px; }
+            .audio-btn { 
+                background: #007bff; 
+                color: white; 
+                border: none; 
+                padding: 6px 12px; 
+                border-radius: 4px; 
+                cursor: pointer; 
+                font-size: 12px; 
+                transition: background-color 0.2s; 
+            }
+            .audio-btn:hover { background: #0056b3; }
+            .audio-btn:disabled { background: #ccc; cursor: not-allowed; }
+            .audio-status { font-size: 12px; color: #666; font-style: italic; }
         </style>
     </head>
     <body>
@@ -74,7 +118,8 @@ async def read_root():
                     <li>确保您的设备有麦克风并已连接</li>
                     <li>首次使用时浏览器会请求麦克风权限，请点击"允许"</li>
                     <li>录音时请靠近麦克风，减少背景噪音</li>
-                    <li>支持中文语音识别</li>
+                    <li>支持中文语音识别和语音合成</li>
+                    <li>AI回复将自动播放语音，请确保音量适中</li>
                 </ul>
             </div>
             
@@ -108,16 +153,28 @@ async def read_root():
                     addMessage('系统', '已连接到服务器', 'ai-message');
                 };
                 
+                // 存储当前对话的音频ID
+                let currentAudioId = null;
+                
                 websocket.onmessage = function(event) {
                     const data = JSON.parse(event.data);
                     if (data.type === 'transcription') {
                         addMessage('转录', data.content, 'transcription');
                     } else if (data.type === 'ai_response') {
-                        addMessage('AI助手', data.content, 'ai-message');
+                        // 存储AI回复的消息元素，以便后续添加音频按钮
+                        window.lastAiMessage = addMessage('AI助手', data.content, 'ai-message');
                     } else if (data.type === 'status') {
                         addMessage('状态', data.content, 'ai-message');
                     } else if (data.type === 'error') {
                         addMessage('错误', data.content, 'user-message');
+                    } else if (data.type === 'tts_audio') {
+                        // 播放TTS音频并获取音频ID
+                        const audioId = playTTSAudio(data.content, data.sample_rate);
+                        
+                        // 为最后一条AI回复消息添加音频播放按钮
+                        if (audioId && window.lastAiMessage) {
+                            addAudioControlsToMessage(window.lastAiMessage, audioId);
+                        }
                     }
                 };
                 
@@ -130,13 +187,218 @@ async def read_root():
                 };
             }
             
+            // 存储音频数据
+            const audioStorage = {};
+            
             // 添加消息到输出区域
-            function addMessage(sender, content, className) {
+            function addMessage(sender, content, className, audioId = null) {
                 const messageDiv = document.createElement('div');
                 messageDiv.className = `message ${className}`;
-                messageDiv.innerHTML = `<strong>${sender}:</strong> ${content}`;
+                
+                // 创建消息内容
+                const messageContent = document.createElement('div');
+                messageContent.innerHTML = `<strong>${sender}:</strong> ${content}`;
+                messageDiv.appendChild(messageContent);
+                
+                // 如果是AI回复且有音频ID，添加音频播放按钮
+                if (audioId && audioStorage[audioId]) {
+                    const audioControls = document.createElement('div');
+                    audioControls.className = 'audio-controls';
+                    audioControls.style.cssText = 'margin-top: 5px; display: flex; align-items: center; gap: 10px;';
+                    
+                    const playButton = document.createElement('button');
+                    playButton.className = 'audio-btn';
+                    playButton.innerHTML = '🔊 播放语音';
+                    playButton.style.cssText = 'background: #007bff; color: white; border: none; padding: 5px 10px; border-radius: 3px; cursor: pointer; font-size: 12px;';
+                    
+                    const audioStatus = document.createElement('span');
+                    audioStatus.className = 'audio-status';
+                    audioStatus.style.cssText = 'font-size: 12px; color: #666;';
+                    
+                    playButton.addEventListener('click', () => {
+                        playStoredAudio(audioId, playButton, audioStatus);
+                    });
+                    
+                    // 鼠标悬停效果
+                    playButton.addEventListener('mouseenter', () => {
+                        playButton.style.backgroundColor = '#0056b3';
+                    });
+                    
+                    playButton.addEventListener('mouseleave', () => {
+                        playButton.style.backgroundColor = '#007bff';
+                    });
+                    
+                    audioControls.appendChild(playButton);
+                    audioControls.appendChild(audioStatus);
+                    messageDiv.appendChild(audioControls);
+                }
+                
                 output.appendChild(messageDiv);
                 output.scrollTop = output.scrollHeight;
+                
+                // 返回消息元素的引用，以便后续操作
+                return messageDiv;
+            }
+            
+            // 为现有消息添加音频控件
+            function addAudioControlsToMessage(messageElement, audioId) {
+                if (!messageElement || !audioId || !audioStorage[audioId]) {
+                    return;
+                }
+                
+                // 检查是否已经有音频控件
+                if (messageElement.querySelector('.audio-controls')) {
+                    return;
+                }
+                
+                const audioControls = document.createElement('div');
+                audioControls.className = 'audio-controls';
+                audioControls.style.cssText = 'margin-top: 5px; display: flex; align-items: center; gap: 10px;';
+                
+                const playButton = document.createElement('button');
+                playButton.className = 'audio-btn';
+                playButton.innerHTML = '🔊 播放语音';
+                playButton.style.cssText = 'background: #007bff; color: white; border: none; padding: 5px 10px; border-radius: 3px; cursor: pointer; font-size: 12px;';
+                
+                const audioStatus = document.createElement('span');
+                audioStatus.className = 'audio-status';
+                audioStatus.style.cssText = 'font-size: 12px; color: #666;';
+                
+                playButton.addEventListener('click', () => {
+                    playStoredAudio(audioId, playButton, audioStatus);
+                });
+                
+                // 鼠标悬停效果
+                playButton.addEventListener('mouseenter', () => {
+                    playButton.style.backgroundColor = '#0056b3';
+                });
+                
+                playButton.addEventListener('mouseleave', () => {
+                    playButton.style.backgroundColor = '#007bff';
+                });
+                
+                audioControls.appendChild(playButton);
+                audioControls.appendChild(audioStatus);
+                messageElement.appendChild(audioControls);
+            }
+            
+            // 播放TTS音频
+            function playTTSAudio(audioBase64, sampleRate) {
+                try {
+                    // 生成唯一的音频ID
+                    const audioId = 'audio_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9);
+                    
+                    // 将Base64转换为音频数据
+                    const audioData = atob(audioBase64);
+                    const audioBytes = new Uint8Array(audioData.length);
+                    for (let i = 0; i < audioData.length; i++) {
+                        audioBytes[i] = audioData.charCodeAt(i);
+                    }
+                    
+                    // 创建音频Blob
+                    const audioBlob = new Blob([audioBytes], { type: 'audio/wav' });
+                    const audioUrl = URL.createObjectURL(audioBlob);
+                    
+                    // 存储音频数据
+                    audioStorage[audioId] = {
+                        audioUrl: audioUrl,
+                        audioBlob: audioBlob,
+                        sampleRate: sampleRate,
+                        isPlaying: false,
+                        audio: null
+                    };
+                    
+                    // 创建音频元素
+                    const audio = new Audio(audioUrl);
+                    audio.volume = 0.8;
+                    audioStorage[audioId].audio = audio;
+                    
+                    // 添加事件监听器
+                    audio.onloadeddata = function() {
+                        console.log('音频加载完成');
+                    };
+                    
+                    audio.onplay = function() {
+                        audioStorage[audioId].isPlaying = true;
+                        addMessage('系统', '开始播放语音', 'ai-message');
+                    };
+                    
+                    audio.onended = function() {
+                        audioStorage[audioId].isPlaying = false;
+                        addMessage('系统', '语音播放完成', 'ai-message');
+                    };
+                    
+                    audio.onerror = function(e) {
+                        console.error('音频播放错误:', e);
+                        audioStorage[audioId].isPlaying = false;
+                        addMessage('系统', '语音播放失败', 'user-message');
+                    };
+                    
+                    // 自动播放音频
+                    addMessage('系统', '正在播放AI语音回复...', 'ai-message');
+                    audio.play().catch(error => {
+                        console.error('自动播放音频失败:', error);
+                        audioStorage[audioId].isPlaying = false;
+                        addMessage('系统', '语音自动播放失败，请点击播放按钮手动播放', 'user-message');
+                    });
+                    
+                    // 返回音频ID用于后续显示播放按钮
+                    return audioId;
+                    
+                } catch (error) {
+                    console.error('处理TTS音频时出错:', error);
+                    addMessage('系统', '处理语音数据时出错', 'user-message');
+                    return null;
+                }
+            }
+            
+            // 播放存储的音频
+            function playStoredAudio(audioId, playButton, audioStatus) {
+                if (!audioStorage[audioId]) {
+                    audioStatus.textContent = '音频数据已丢失';
+                    return;
+                }
+                
+                const audioData = audioStorage[audioId];
+                const audio = audioData.audio;
+                
+                if (audioData.isPlaying) {
+                    // 停止播放
+                    audio.pause();
+                    audio.currentTime = 0;
+                    audioData.isPlaying = false;
+                    playButton.innerHTML = '🔊 播放语音';
+                    audioStatus.textContent = '已停止';
+                } else {
+                    // 开始播放
+                    audioStatus.textContent = '正在播放...';
+                    playButton.innerHTML = '⏸️ 停止播放';
+                    
+                    audio.onplay = function() {
+                        audioData.isPlaying = true;
+                        audioStatus.textContent = '正在播放...';
+                    };
+                    
+                    audio.onended = function() {
+                        audioData.isPlaying = false;
+                        playButton.innerHTML = '🔊 播放语音';
+                        audioStatus.textContent = '播放完成';
+                    };
+                    
+                    audio.onerror = function(e) {
+                        console.error('音频播放错误:', e);
+                        audioData.isPlaying = false;
+                        playButton.innerHTML = '🔊 播放语音';
+                        audioStatus.textContent = '播放失败';
+                    };
+                    
+                    audio.play().catch(error => {
+                        console.error('播放音频失败:', error);
+                        audioData.isPlaying = false;
+                        playButton.innerHTML = '🔊 播放语音';
+                        audioStatus.textContent = '播放失败';
+                    });
+                }
             }
             
             // 检查浏览器支持
@@ -318,6 +580,15 @@ async def read_root():
             // 清空对话
             clearBtn.addEventListener('click', () => {
                 output.innerHTML = '';
+                // 清理存储的音频数据
+                for (let audioId in audioStorage) {
+                    if (audioStorage[audioId].audioUrl) {
+                        URL.revokeObjectURL(audioStorage[audioId].audioUrl);
+                    }
+                }
+                // 清空音频存储
+                Object.keys(audioStorage).forEach(key => delete audioStorage[key]);
+                console.log('已清理音频数据');
             });
             
             // 页面加载时初始化
@@ -435,6 +706,40 @@ async def handle_audio_message(websocket: WebSocket, message: Dict):
                 "type": "ai_response",
                 "content": ai_response
             }))
+            
+            # 如果启用TTS，生成语音
+            if tts_processor and config.tts_enabled and ai_response:
+                logger.info("开始TTS转换...")
+                await websocket.send_text(json.dumps({
+                    "type": "status",
+                    "content": "正在生成语音..."
+                }))
+                
+                try:
+                    # 生成语音
+                    audio_bytes = await tts_processor.text_to_speech(ai_response)
+                    
+                    if audio_bytes:
+                        # 转换为Base64
+                        audio_base64 = tts_processor.audio_to_base64(audio_bytes)
+                        
+                        # 发送音频数据
+                        await websocket.send_text(json.dumps({
+                            "type": "tts_audio",
+                            "content": audio_base64,
+                            "sample_rate": config.chattts_sample_rate
+                        }))
+                        
+                        logger.info("TTS转换完成")
+                    else:
+                        logger.warning("TTS转换失败")
+                        
+                except Exception as e:
+                    logger.error(f"TTS转换时出错: {e}")
+                    await websocket.send_text(json.dumps({
+                        "type": "error",
+                        "content": f"语音生成失败: {str(e)}"
+                    }))
             
         else:
             await websocket.send_text(json.dumps({

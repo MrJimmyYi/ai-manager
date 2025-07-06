@@ -37,6 +37,16 @@ class AppConfig(BaseSettings):
     sensevoice_max_segment_time: int = Field(default=30000, description="VAD最大分段时间(毫秒)")
     sensevoice_use_itn: bool = Field(default=True, description="是否使用逆文本标准化")
     
+    # ChatTTS配置
+    chattts_speaker_idx: Optional[int] = Field(default=None, description="说话人索引")
+    chattts_temperature: float = Field(default=0.3, description="温度参数")
+    chattts_top_p: float = Field(default=0.7, description="Top P采样")
+    chattts_top_k: int = Field(default=20, description="Top K采样")
+    chattts_device: str = Field(default="auto", description="设备类型")
+    chattts_sample_rate: int = Field(default=24000, description="音频采样率")
+    chattts_compile: bool = Field(default=False, description="是否编译模型以提高性能")
+    tts_enabled: bool = Field(default=True, description="是否启用TTS功能")
+    
     # 对话记忆配置
     memory_window: int = Field(default=10, description="对话记忆窗口大小")
     
@@ -115,6 +125,19 @@ def get_audio_config() -> dict:
         "max_duration": config.audio_max_duration,
     }
 
+def get_chattts_config() -> dict:
+    """获取ChatTTS配置"""
+    return {
+        "speaker_idx": config.chattts_speaker_idx,
+        "temperature": config.chattts_temperature,
+        "top_p": config.chattts_top_p,
+        "top_k": config.chattts_top_k,
+        "device": config.chattts_device,
+        "sample_rate": config.chattts_sample_rate,
+        "compile": config.chattts_compile,
+        "enabled": config.tts_enabled,
+    }
+
 def print_config():
     """打印当前配置"""
     print("=== MyVoice 配置信息 ===")
@@ -125,6 +148,8 @@ def print_config():
     print(f"Ollama地址: {config.ollama_url}")
     print(f"Ollama模型: {config.ollama_model}")
     print(f"SenseVoice模型: {config.sensevoice_model}")
+    print(f"ChatTTS温度: {config.chattts_temperature}")
+    print(f"TTS启用: {config.tts_enabled}")
     print(f"记忆窗口: {config.memory_window}")
     print(f"日志级别: {config.log_level}")
     print("=========================") 
