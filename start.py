@@ -48,7 +48,7 @@ def check_dependencies():
     """检查依赖是否安装"""
     try:
         import langchain
-        from faster_whisper import WhisperModel
+        from funasr import AutoModel
         import torch
         import fastapi
         import uvicorn
@@ -91,8 +91,9 @@ MYVOICE_APP_NAME=MyVoice
 MYVOICE_PORT=8000
 MYVOICE_OLLAMA_URL=http://localhost:11434
 MYVOICE_OLLAMA_MODEL=qwen3:14b
-MYVOICE_WHISPER_MODEL=base
-MYVOICE_WHISPER_LANGUAGE=zh
+MYVOICE_SENSEVOICE_MODEL=iic/SenseVoiceSmall
+MYVOICE_SENSEVOICE_LANGUAGE=auto
+MYVOICE_SENSEVOICE_USE_VAD=true
 MYVOICE_LOG_LEVEL=INFO
 """
             env_file.write_text(env_content)

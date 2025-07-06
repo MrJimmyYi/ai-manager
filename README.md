@@ -28,15 +28,6 @@
 curl -LsSf https://astral.sh/uv/install.sh | sh
 ```
 
-**首次安装或从Whisper升级：**
-```bash
-# 运行升级脚本（推荐）
-python update_dependencies.py
-
-# 或者手动安装
-uv sync
-```
-
 ### 2. 安装和配置Ollama
 
 #### 安装Ollama
@@ -160,11 +151,6 @@ curl http://localhost:8000/health
 | iic/SenseVoiceSmall | ~220M | 中文、英文、日文、韩文、粤语 | 低延迟、情感识别、事件检测 | 实时应用、快速响应 |
 | iic/SenseVoiceLarge | ~1.2G | 50+种语言 | 高精度、更多语言支持 | 高精度转录、多语言场景 |
 
-**SenseVoice相比Whisper的优势：**
-- ⚡ **速度更快**：推理速度比Whisper-Large快15倍
-- 🎯 **精度更高**：在中文和粤语识别上表现更优
-- 🎭 **额外功能**：内置情感识别和音频事件检测
-- 🌐 **语言检测**：自动检测音频语言类型
 
 ## 开发指南
 
@@ -206,16 +192,6 @@ uv run mypy *.py
 uv run pytest
 ```
 
-## 🔄 从Whisper升级到SenseVoice
-
-如果您之前使用的是Whisper版本，请按以下步骤升级：
-
-### 自动升级（推荐）
-
-```bash
-# 运行升级脚本
-python update_dependencies.py
-```
 
 ### 手动升级
 
@@ -224,14 +200,8 @@ python update_dependencies.py
 uv sync
 ```
 
-2. **配置更改**：
-更新`.env`文件中的配置：
-```env
-# 将原有的Whisper配置
-# MYVOICE_WHISPER_MODEL=base
-# MYVOICE_WHISPER_LANGUAGE=zh
-
-# 改为SenseVoice配置
+2. **配置**：
+```
 MYVOICE_SENSEVOICE_MODEL=iic/SenseVoiceSmall
 MYVOICE_SENSEVOICE_LANGUAGE=auto
 ```
@@ -261,10 +231,10 @@ MYVOICE_SENSEVOICE_LANGUAGE=auto
    - 确保音频设备正常工作
    - 使用HTTPS或localhost来避免浏览器安全限制
 
-3. **Whisper模型加载失败**
+3. **SenseVoice模型加载失败**
    - 检查网络连接（首次使用会下载模型）
    - 确保有足够的磁盘空间
-   - 尝试使用较小的模型（如tiny或base）
+   - 尝试使用较小的模型（如iic/SenseVoiceSmall）
 
 4. **依赖安装问题**
    - 确保Python版本>=3.10
@@ -300,4 +270,4 @@ MIT License
 
 ---
 
-**注意**：首次运行时，Whisper会自动下载模型文件，可能需要较长时间。建议在良好的网络环境下进行初始化。
+**注意**：首次运行时，SenseVoice会自动下载模型文件，可能需要较长时间。建议在良好的网络环境下进行初始化。
