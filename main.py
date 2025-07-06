@@ -56,12 +56,15 @@ if config.tts_enabled and TTS_AVAILABLE and TTSProcessor:
         chattts_config = get_chattts_config()
         tts_processor = TTSProcessor(
             speaker_idx=chattts_config["speaker_idx"],
+            speaker_file=chattts_config["speaker_file"],
+            use_fixed_speaker=chattts_config["use_fixed_speaker"],
             temperature=chattts_config["temperature"],
             top_p=chattts_config["top_p"],
             top_k=chattts_config["top_k"],
             device=chattts_config["device"],
             sample_rate=chattts_config["sample_rate"],
-            compile=chattts_config["compile"]
+            compile=chattts_config["compile"],
+            voice_style=chattts_config["voice_style"]
         )
         logger.info("ChatTTS处理器初始化成功")
     except Exception as e:

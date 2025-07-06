@@ -39,12 +39,15 @@ class AppConfig(BaseSettings):
     
     # ChatTTS配置
     chattts_speaker_idx: Optional[int] = Field(default=None, description="说话人索引")
+    chattts_speaker_file: Optional[str] = Field(default=None, description="固定说话人嵌入文件路径")
+    chattts_use_fixed_speaker: bool = Field(default=False, description="是否使用固定说话人")
     chattts_temperature: float = Field(default=0.3, description="温度参数")
     chattts_top_p: float = Field(default=0.7, description="Top P采样")
     chattts_top_k: int = Field(default=20, description="Top K采样")
     chattts_device: str = Field(default="auto", description="设备类型")
     chattts_sample_rate: int = Field(default=24000, description="音频采样率")
     chattts_compile: bool = Field(default=False, description="是否编译模型以提高性能")
+    chattts_voice_style: str = Field(default="gentle", description="语音风格: gentle, sweet, mature, energetic")
     tts_enabled: bool = Field(default=True, description="是否启用TTS功能")
     
     # 对话记忆配置
@@ -129,12 +132,15 @@ def get_chattts_config() -> dict:
     """获取ChatTTS配置"""
     return {
         "speaker_idx": config.chattts_speaker_idx,
+        "speaker_file": config.chattts_speaker_file,
+        "use_fixed_speaker": config.chattts_use_fixed_speaker,
         "temperature": config.chattts_temperature,
         "top_p": config.chattts_top_p,
         "top_k": config.chattts_top_k,
         "device": config.chattts_device,
         "sample_rate": config.chattts_sample_rate,
         "compile": config.chattts_compile,
+        "voice_style": config.chattts_voice_style,
         "enabled": config.tts_enabled,
     }
 
