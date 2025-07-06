@@ -1,0 +1,470 @@
+"""
+MyVoice 主应用服务器
+
+基于FastAPI和WebSocket的语音助手服务
+"""
+
+import asyncio
+import logging
+import uvicorn
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi.responses import HTMLResponse
+from fastapi.staticfiles import StaticFiles
+import json
+from typing import Dict, List
+
+from audio_processor import AudioProcessor
+from llm_handler import LLMHandler
+from websocket_manager import WebSocketManager
+from config import config, print_config
+
+# 配置日志
+logging.basicConfig(
+    level=getattr(logging, config.log_level.upper()),
+    format=config.log_format
+)
+logger = logging.getLogger(__name__)
+
+# 创建FastAPI应用
+app = FastAPI(
+    title="MyVoice - 语音助手",
+    description="基于LangChain的实时语音助手应用",
+    version=config.app_version
+)
+
+# 初始化组件
+audio_processor = AudioProcessor(model_name=config.whisper_model)
+llm_handler = LLMHandler(
+    model_name=config.ollama_model,
+    ollama_url=config.ollama_url,
+    max_tokens=config.ollama_max_tokens,
+    temperature=config.ollama_temperature,
+    memory_window=config.memory_window
+)
+websocket_manager = WebSocketManager()
+
+@app.get("/")
+async def read_root():
+    """根路径返回简单的HTML测试页面"""
+    return HTMLResponse(content="""
+    <!DOCTYPE html>
+    <html>
+    <head>
+        <title>MyVoice 语音助手</title>
+        <meta charset="UTF-8">
+        <style>
+            body { font-family: Arial, sans-serif; margin: 40px; }
+            .container { max-width: 800px; margin: 0 auto; }
+            button { padding: 10px 20px; margin: 10px; font-size: 16px; }
+            #output { border: 1px solid #ccc; padding: 20px; margin: 20px 0; height: 400px; overflow-y: auto; }
+            .message { margin: 10px 0; padding: 10px; border-radius: 5px; }
+            .user-message { background-color: #e3f2fd; }
+            .ai-message { background-color: #f1f8e9; }
+            .transcription { background-color: #fff3e0; }
+        </style>
+    </head>
+    <body>
+        <div class="container">
+            <h1>MyVoice 语音助手</h1>
+            <p>点击"开始录音"按钮开始与AI助手对话</p>
+            <div style="background-color: #f0f8ff; padding: 15px; border-radius: 5px; margin: 20px 0; border-left: 4px solid #007bff;">
+                <h3>使用提示：</h3>
+                <ul style="margin: 10px 0; padding-left: 20px;">
+                    <li>请使用现代浏览器（Chrome、Firefox、Safari等）</li>
+                    <li>确保您的设备有麦克风并已连接</li>
+                    <li>首次使用时浏览器会请求麦克风权限，请点击"允许"</li>
+                    <li>录音时请靠近麦克风，减少背景噪音</li>
+                    <li>支持中文语音识别</li>
+                </ul>
+            </div>
+            
+            <div>
+                <button id="startBtn">开始录音</button>
+                <button id="stopBtn" disabled>停止录音</button>
+                <button id="clearBtn">清空对话</button>
+            </div>
+            
+            <div id="output"></div>
+        </div>
+
+        <script>
+            let websocket;
+            let mediaRecorder;
+            let audioChunks = [];
+            
+            const startBtn = document.getElementById('startBtn');
+            const stopBtn = document.getElementById('stopBtn');
+            const clearBtn = document.getElementById('clearBtn');
+            const output = document.getElementById('output');
+            
+            // 连接WebSocket
+            function connectWebSocket() {
+                const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+                const wsUrl = `${protocol}//${window.location.host}/ws`;
+                
+                websocket = new WebSocket(wsUrl);
+                
+                websocket.onopen = function(event) {
+                    addMessage('系统', '已连接到服务器', 'ai-message');
+                };
+                
+                websocket.onmessage = function(event) {
+                    const data = JSON.parse(event.data);
+                    if (data.type === 'transcription') {
+                        addMessage('转录', data.content, 'transcription');
+                    } else if (data.type === 'ai_response') {
+                        addMessage('AI助手', data.content, 'ai-message');
+                    } else if (data.type === 'status') {
+                        addMessage('状态', data.content, 'ai-message');
+                    } else if (data.type === 'error') {
+                        addMessage('错误', data.content, 'user-message');
+                    }
+                };
+                
+                websocket.onclose = function(event) {
+                    addMessage('系统', '连接已断开', 'ai-message');
+                };
+                
+                websocket.onerror = function(event) {
+                    addMessage('系统', '连接错误', 'user-message');
+                };
+            }
+            
+            // 添加消息到输出区域
+            function addMessage(sender, content, className) {
+                const messageDiv = document.createElement('div');
+                messageDiv.className = `message ${className}`;
+                messageDiv.innerHTML = `<strong>${sender}:</strong> ${content}`;
+                output.appendChild(messageDiv);
+                output.scrollTop = output.scrollHeight;
+            }
+            
+            // 检查浏览器支持
+            function checkBrowserSupport() {
+                if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                    addMessage('系统', '您的浏览器不支持录音功能，请使用现代浏览器（Chrome、Firefox、Safari等）', 'user-message');
+                    startBtn.disabled = true;
+                    return false;
+                }
+                if (!window.MediaRecorder) {
+                    addMessage('系统', '您的浏览器不支持MediaRecorder API', 'user-message');
+                    startBtn.disabled = true;
+                    return false;
+                }
+                return true;
+            }
+            
+            // 开始录音
+            startBtn.addEventListener('click', async () => {
+                if (!checkBrowserSupport()) {
+                    return;
+                }
+                
+                try {
+                    addMessage('系统', '正在请求麦克风权限...', 'ai-message');
+                    
+                    const stream = await navigator.mediaDevices.getUserMedia({ 
+                        audio: {
+                            echoCancellation: true,
+                            noiseSuppression: true,
+                            sampleRate: 44100
+                        }
+                    });
+                    
+                    addMessage('系统', '麦克风权限已获取', 'ai-message');
+                    
+                    // 检查支持的MIME类型
+                    let mimeType = 'audio/webm';
+                    if (MediaRecorder.isTypeSupported('audio/webm;codecs=opus')) {
+                        mimeType = 'audio/webm;codecs=opus';
+                    } else if (MediaRecorder.isTypeSupported('audio/webm')) {
+                        mimeType = 'audio/webm';
+                    } else if (MediaRecorder.isTypeSupported('audio/mp4')) {
+                        mimeType = 'audio/mp4';
+                    }
+                    
+                    mediaRecorder = new MediaRecorder(stream, { mimeType: mimeType });
+                    audioChunks = [];
+                    
+                    mediaRecorder.ondataavailable = event => {
+                        if (event.data.size > 0) {
+                            audioChunks.push(event.data);
+                        }
+                    };
+                    
+                    mediaRecorder.onstop = async () => {
+                        try {
+                            const audioBlob = new Blob(audioChunks, { type: mimeType });
+                            const arrayBuffer = await audioBlob.arrayBuffer();
+                            
+                            // 安全地将ArrayBuffer转换为Base64，避免栈溢出
+                            function arrayBufferToBase64(buffer) {
+                                const bytes = new Uint8Array(buffer);
+                                let binary = '';
+                                const chunkSize = 0x8000; // 32KB 块大小
+                                
+                                for (let i = 0; i < bytes.length; i += chunkSize) {
+                                    const chunk = bytes.subarray(i, Math.min(i + chunkSize, bytes.length));
+                                    binary += String.fromCharCode.apply(null, chunk);
+                                }
+                                
+                                return btoa(binary);
+                            }
+                            
+                            const base64Audio = arrayBufferToBase64(arrayBuffer);
+                            
+                            // 检查音频大小，给用户提示
+                            const audioSizeMB = (arrayBuffer.byteLength / (1024 * 1024)).toFixed(2);
+                            console.log(`音频大小: ${audioSizeMB}MB`);
+                            
+                            if (audioSizeMB > 10) {
+                                addMessage('系统', `音频较大(${audioSizeMB}MB)，处理可能需要更长时间...`, 'ai-message');
+                            }
+                            
+                            if (websocket.readyState === WebSocket.OPEN) {
+                                websocket.send(JSON.stringify({
+                                    type: 'audio',
+                                    data: base64Audio,
+                                    mimeType: mimeType
+                                }));
+                            } else {
+                                addMessage('系统', 'WebSocket连接已断开，请刷新页面重试', 'user-message');
+                            }
+                        } catch (error) {
+                            console.error('音频处理错误详情:', error);
+                            addMessage('系统', '音频处理失败: ' + error.message, 'user-message');
+                        }
+                    };
+                    
+                    mediaRecorder.onerror = (event) => {
+                        addMessage('系统', '录音过程中出现错误: ' + event.error, 'user-message');
+                    };
+                    
+                    mediaRecorder.start(1000); // 每秒收集一次数据
+                    startBtn.disabled = true;
+                    stopBtn.disabled = false;
+                    
+                    // 开始计时
+                    let recordingStartTime = Date.now();
+                    let recordingTimer = setInterval(() => {
+                        const elapsed = Math.floor((Date.now() - recordingStartTime) / 1000);
+                        const minutes = Math.floor(elapsed / 60);
+                        const seconds = elapsed % 60;
+                        stopBtn.textContent = `停止录音 (${minutes}:${seconds.toString().padStart(2, '0')})`;
+                        
+                        // 提醒用户不要录制过长的音频
+                        if (elapsed === 60) {
+                            addMessage('提示', '录音已超过1分钟，建议及时停止以获得更好的处理效果', 'ai-message');
+                        } else if (elapsed === 180) {
+                            addMessage('提示', '录音已超过3分钟，过长的音频可能导致处理缓慢', 'ai-message');
+                        }
+                    }, 1000);
+                    
+                    // 停止计时的函数
+                    window.stopRecordingTimer = () => {
+                        if (recordingTimer) {
+                            clearInterval(recordingTimer);
+                            recordingTimer = null;
+                            stopBtn.textContent = '停止录音';
+                        }
+                    };
+                    
+                    addMessage('系统', '开始录音... (建议录音时长: 10秒-2分钟)', 'ai-message');
+                    
+                } catch (error) {
+                    console.error('录音错误:', error);
+                    let errorMessage = '无法访问麦克风: ';
+                    
+                    if (error.name === 'NotAllowedError') {
+                        errorMessage += '麦克风权限被拒绝，请在浏览器设置中允许访问麦克风';
+                    } else if (error.name === 'NotFoundError') {
+                        errorMessage += '未找到麦克风设备，请检查您的音频设备';
+                    } else if (error.name === 'NotSupportedError') {
+                        errorMessage += '浏览器不支持音频录制';
+                    } else if (error.name === 'NotReadableError') {
+                        errorMessage += '麦克风被其他应用占用';
+                    } else {
+                        errorMessage += error.message || '未知错误';
+                    }
+                    
+                    addMessage('系统', errorMessage, 'user-message');
+                }
+            });
+            
+            // 停止录音
+            stopBtn.addEventListener('click', () => {
+                if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+                    mediaRecorder.stop();
+                    
+                    // 停止计时
+                    if (window.stopRecordingTimer) {
+                        window.stopRecordingTimer();
+                    }
+                    
+                    // 停止所有音频轨道
+                    if (mediaRecorder.stream) {
+                        mediaRecorder.stream.getTracks().forEach(track => {
+                            track.stop();
+                            console.log('音频轨道已停止:', track.kind);
+                        });
+                    }
+                    
+                    startBtn.disabled = false;
+                    stopBtn.disabled = true;
+                    addMessage('系统', '录音已停止，正在处理...', 'ai-message');
+                }
+            });
+            
+            // 清空对话
+            clearBtn.addEventListener('click', () => {
+                output.innerHTML = '';
+            });
+            
+            // 页面加载时初始化
+            window.addEventListener('load', () => {
+                connectWebSocket();
+                
+                // 检查浏览器支持并显示状态
+                if (checkBrowserSupport()) {
+                    addMessage('系统', '浏览器支持录音功能，点击"开始录音"开始对话', 'ai-message');
+                } else {
+                    addMessage('系统', '浏览器不支持录音，请使用最新版本的Chrome、Firefox或Safari', 'user-message');
+                }
+            });
+        </script>
+    </body>
+    </html>
+    """)
+
+@app.websocket("/ws")
+async def websocket_endpoint(websocket: WebSocket):
+    """WebSocket连接处理"""
+    await websocket_manager.connect(websocket)
+    logger.info("新的WebSocket连接建立")
+    
+    try:
+        while True:
+            data = await websocket.receive_text()
+            message = json.loads(data)
+            
+            if message.get("type") == "audio":
+                # 处理音频数据
+                await handle_audio_message(websocket, message)
+            else:
+                logger.warning(f"收到未知消息类型: {message.get('type')}")
+                
+    except WebSocketDisconnect:
+        websocket_manager.disconnect(websocket)
+        logger.info("WebSocket连接已断开")
+    except Exception as e:
+        logger.error(f"WebSocket错误: {e}")
+        await websocket.send_text(json.dumps({
+            "type": "error",
+            "content": f"处理错误: {str(e)}"
+        }))
+
+async def handle_audio_message(websocket: WebSocket, message: Dict):
+    """处理音频消息"""
+    try:
+        # 解码音频数据
+        audio_data = message.get("data")
+        if not audio_data:
+            await websocket.send_text(json.dumps({
+                "type": "error",
+                "content": "音频数据为空"
+            }))
+            return
+        
+        # 检查音频数据大小（Base64编码后的大小）
+        audio_size_mb = len(audio_data) * 3 / 4 / (1024 * 1024)  # Base64解码后的近似大小
+        logger.info(f"接收到音频数据，估计大小: {audio_size_mb:.2f}MB")
+        
+        # 设置音频大小限制（默认50MB）
+        max_audio_size_mb = 50
+        if audio_size_mb > max_audio_size_mb:
+            await websocket.send_text(json.dumps({
+                "type": "error",
+                "content": f"音频文件过大({audio_size_mb:.2f}MB)，请录制较短的音频（最大{max_audio_size_mb}MB）"
+            }))
+            return
+        
+        # 获取音频格式
+        mime_type = message.get("mimeType", "audio/webm")
+        
+        # 发送处理状态
+        await websocket.send_text(json.dumps({
+            "type": "status",
+            "content": f"正在处理音频({audio_size_mb:.2f}MB)，请稍候..."
+        }))
+        
+        # 使用音频处理器转换音频为文本，添加超时处理
+        logger.info(f"开始处理音频数据 (格式: {mime_type}, 大小: {audio_size_mb:.2f}MB)")
+        
+        try:
+            # 为长音频设置更长的超时时间
+            timeout_seconds = max(60, int(audio_size_mb * 10))  # 至少60秒，大文件每MB增加10秒
+            transcription = await asyncio.wait_for(
+                audio_processor.process_audio(audio_data, mime_type),
+                timeout=timeout_seconds
+            )
+        except asyncio.TimeoutError:
+            await websocket.send_text(json.dumps({
+                "type": "error",
+                "content": f"音频处理超时({timeout_seconds}秒)，请尝试录制较短的音频"
+            }))
+            return
+        
+        if transcription:
+            # 发送转录结果
+            await websocket.send_text(json.dumps({
+                "type": "transcription",
+                "content": transcription
+            }))
+            
+            # 使用LLM处理转录文本
+            logger.info(f"开始LLM处理: {transcription}")
+            await websocket.send_text(json.dumps({
+                "type": "status",
+                "content": "正在生成AI回复..."
+            }))
+            
+            ai_response = await llm_handler.process_text(transcription)
+            
+            # 发送AI回复
+            await websocket.send_text(json.dumps({
+                "type": "ai_response",
+                "content": ai_response
+            }))
+            
+        else:
+            await websocket.send_text(json.dumps({
+                "type": "error",
+                "content": "音频转录失败，可能音频质量较差或包含较少语音内容"
+            }))
+            
+    except Exception as e:
+        logger.error(f"处理音频消息时出错: {e}")
+        await websocket.send_text(json.dumps({
+            "type": "error",
+            "content": f"处理音频时出错: {str(e)}"
+        }))
+
+@app.get("/health")
+async def health_check():
+    """健康检查接口"""
+    return {"status": "healthy", "message": "MyVoice服务正常运行"}
+
+def main():
+    """主函数"""
+    print_config()
+    logger.info("启动MyVoice语音助手服务...")
+    uvicorn.run(
+        "main:app",
+        host=config.host,
+        port=config.port,
+        log_level=config.log_level.lower(),
+        reload=config.reload
+    )
+
+if __name__ == "__main__":
+    main() 

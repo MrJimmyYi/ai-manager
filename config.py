@@ -1,0 +1,124 @@
+"""
+MyVoice应用配置
+
+统一管理应用的各种配置参数
+"""
+
+import os
+from typing import Optional, List
+from pydantic import BaseModel, Field
+from pydantic_settings import BaseSettings
+
+class AppConfig(BaseSettings):
+    """应用配置"""
+    
+    # 应用基础配置
+    app_name: str = Field(default="MyVoice", description="应用名称")
+    app_version: str = Field(default="0.1.0", description="应用版本")
+    debug: bool = Field(default=False, description="调试模式")
+    
+    # 服务器配置
+    host: str = Field(default="0.0.0.0", description="服务器地址")
+    port: int = Field(default=8000, description="服务器端口")
+    reload: bool = Field(default=True, description="热重载")
+    
+    # Ollama模型配置
+    ollama_url: str = Field(default="http://localhost:11434", description="Ollama服务地址")
+    ollama_model: str = Field(default="qwen3:14b", description="Ollama模型名称")
+    ollama_temperature: float = Field(default=0.7, description="温度参数")
+    ollama_max_tokens: int = Field(default=2048, description="最大token数")
+    ollama_timeout: int = Field(default=60, description="请求超时时间(秒)")
+    
+    # Whisper模型配置
+    whisper_model: str = Field(default="base", description="Whisper模型大小")
+    whisper_language: str = Field(default="zh", description="语言代码")
+    whisper_device: str = Field(default="auto", description="设备类型")
+    
+    # 对话记忆配置
+    memory_window: int = Field(default=10, description="对话记忆窗口大小")
+    
+    # 音频处理配置
+    audio_sample_rate: int = Field(default=16000, description="音频采样率")
+    audio_channels: int = Field(default=1, description="音频声道数")
+    audio_max_duration: int = Field(default=30, description="最大录音时长(秒)")
+    
+    # 日志配置
+    log_level: str = Field(default="INFO", description="日志级别")
+    log_format: str = Field(
+        default="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
+        description="日志格式"
+    )
+    
+    # 安全配置
+    cors_origins: List[str] = Field(default=["*"], description="允许的跨域来源")
+    max_connections: int = Field(default=100, description="最大并发连接数")
+    
+    model_config = {
+        "env_file": ".env",
+        "env_file_encoding": "utf-8",
+        "case_sensitive": False,
+        "env_prefix": "MYVOICE_"
+    }
+
+# 全局配置实例
+config = AppConfig()
+
+def get_config() -> AppConfig:
+    """获取配置实例"""
+    return config
+
+def update_config(**kwargs):
+    """更新配置"""
+    global config
+    for key, value in kwargs.items():
+        if hasattr(config, key):
+            setattr(config, key, value)
+
+def get_ollama_config() -> dict:
+    """获取Ollama配置"""
+    return {
+        "url": config.ollama_url,
+        "model": config.ollama_model,
+        "temperature": config.ollama_temperature,
+        "max_tokens": config.ollama_max_tokens,
+        "timeout": config.ollama_timeout,
+    }
+
+def get_whisper_config() -> dict:
+    """获取Whisper配置"""
+    return {
+        "model": config.whisper_model,
+        "language": config.whisper_language,
+        "device": config.whisper_device,
+    }
+
+def get_server_config() -> dict:
+    """获取服务器配置"""
+    return {
+        "host": config.host,
+        "port": config.port,
+        "reload": config.reload,
+        "debug": config.debug,
+    }
+
+def get_audio_config() -> dict:
+    """获取音频配置"""
+    return {
+        "sample_rate": config.audio_sample_rate,
+        "channels": config.audio_channels,
+        "max_duration": config.audio_max_duration,
+    }
+
+def print_config():
+    """打印当前配置"""
+    print("=== MyVoice 配置信息 ===")
+    print(f"应用名称: {config.app_name}")
+    print(f"应用版本: {config.app_version}")
+    print(f"调试模式: {config.debug}")
+    print(f"服务器地址: {config.host}:{config.port}")
+    print(f"Ollama地址: {config.ollama_url}")
+    print(f"Ollama模型: {config.ollama_model}")
+    print(f"Whisper模型: {config.whisper_model}")
+    print(f"记忆窗口: {config.memory_window}")
+    print(f"日志级别: {config.log_level}")
+    print("=========================") 
