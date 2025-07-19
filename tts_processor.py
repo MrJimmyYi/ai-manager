@@ -8,6 +8,7 @@ import asyncio
 import logging
 import json
 import base64
+import time
 from typing import Optional, Dict, Any
 import aiohttp
 import httpx
@@ -41,7 +42,10 @@ class TTSProcessor:
         parallel_infer: bool = True,
         repetition_penalty: float = 1.35,
         sample_steps: int = 32,
-        super_sampling: bool = False
+        super_sampling: bool = False,
+        timeout: float = 120.0,
+        max_retries: int = 3,
+        retry_delay: float = 2.0
     ):
         """
         初始化TTS处理器
@@ -92,6 +96,9 @@ class TTSProcessor:
         self.repetition_penalty = repetition_penalty
         self.sample_steps = sample_steps
         self.super_sampling = super_sampling
+        self.timeout = timeout
+        self.max_retries = max_retries
+        self.retry_delay = retry_delay
         
         # 验证参考音频文件是否存在
         self._validate_ref_audio()
@@ -165,55 +172,91 @@ class TTSProcessor:
         top_k: int
     ) -> bytes:
         """同步合成语音"""
-        try:
-            # 构建请求数据
-            request_data = {
-                "text": text,
-                "text_lang": self.text_lang,
-                "ref_audio_path": self.ref_audio_path,
-                "aux_ref_audio_paths": self.aux_ref_audio_paths,
-                "prompt_lang": self.prompt_lang,
-                "prompt_text": self.prompt_text,
-                "top_k": top_k,
-                "top_p": top_p,
-                "temperature": temperature,
-                "text_split_method": self.text_split_method,
-                "batch_size": self.batch_size,
-                "batch_threshold": self.batch_threshold,
-                "split_bucket": self.split_bucket,
-                "speed_factor": self.speed_factor,
-                "fragment_interval": self.fragment_interval,
-                "seed": self.seed,
-                "media_type": self.media_type,
-                "streaming_mode": self.streaming_mode,
-                "parallel_infer": self.parallel_infer,
-                "repetition_penalty": self.repetition_penalty,
-                "sample_steps": self.sample_steps,
-                "super_sampling": self.super_sampling
-            }
-            
-            # 发送HTTP请求到GPT-SoVITS API
-            response = httpx.post(
-                f"{self.api_url}/tts",
-                json=request_data,
-                headers={
-                    "accept": "application/json",
-                    "Content-Type": "application/json"
-                },
-                timeout=60.0  # 60秒超时
-            )
-            
-            if response.status_code == 200:
-                # 返回音频数据
-                return response.content
-            else:
-                error_msg = f"GPT-SoVITS API请求失败: {response.status_code} - {response.text}"
-                logger.error(error_msg)
-                raise RuntimeError(error_msg)
+        last_exception = None
+        
+        for attempt in range(self.max_retries):
+            try:
+                logger.info(f"GPT-SoVITS 合成尝试 {attempt + 1}/{self.max_retries}")
                 
-        except Exception as e:
-            logger.error(f"GPT-SoVITS同步合成失败: {e}")
-            raise
+                # 构建请求数据
+                request_data = {
+                    "text": text,
+                    "text_lang": self.text_lang,
+                    "ref_audio_path": self.ref_audio_path,
+                    "aux_ref_audio_paths": self.aux_ref_audio_paths,
+                    "prompt_lang": self.prompt_lang,
+                    "prompt_text": self.prompt_text,
+                    "top_k": top_k,
+                    "top_p": top_p,
+                    "temperature": temperature,
+                    "text_split_method": self.text_split_method,
+                    "batch_size": self.batch_size,
+                    "batch_threshold": self.batch_threshold,
+                    "split_bucket": self.split_bucket,
+                    "speed_factor": self.speed_factor,
+                    "fragment_interval": self.fragment_interval,
+                    "seed": self.seed,
+                    "media_type": self.media_type,
+                    "streaming_mode": self.streaming_mode,
+                    "parallel_infer": self.parallel_infer,
+                    "repetition_penalty": self.repetition_penalty,
+                    "sample_steps": self.sample_steps,
+                    "super_sampling": self.super_sampling
+                }
+                
+                # 根据文本长度动态调整超时时间
+                text_length = len(text)
+                dynamic_timeout = min(self.timeout, max(60.0, text_length * 2.0))  # 至少60秒，每字符2秒
+                
+                logger.info(f"发送请求到 GPT-SoVITS API，超时时间: {dynamic_timeout}秒")
+                
+                # 发送HTTP请求到GPT-SoVITS API
+                response = httpx.post(
+                    f"{self.api_url}/tts",
+                    json=request_data,
+                    headers={
+                        "accept": "application/json",
+                        "Content-Type": "application/json"
+                    },
+                    timeout=dynamic_timeout
+                )
+                
+                if response.status_code == 200:
+                    # 返回音频数据
+                    logger.info(f"GPT-SoVITS 合成成功，音频大小: {len(response.content)} bytes")
+                    return response.content
+                else:
+                    error_msg = f"GPT-SoVITS API请求失败: {response.status_code} - {response.text}"
+                    logger.error(error_msg)
+                    raise RuntimeError(error_msg)
+                    
+            except httpx.TimeoutException as e:
+                last_exception = e
+                logger.warning(f"GPT-SoVITS 请求超时 (尝试 {attempt + 1}/{self.max_retries}): {e}")
+                if attempt < self.max_retries - 1:
+                    logger.info(f"等待 {self.retry_delay} 秒后重试...")
+                    time.sleep(self.retry_delay)
+                    # 增加重试延迟
+                    self.retry_delay = min(self.retry_delay * 1.5, 10.0)
+                else:
+                    logger.error(f"GPT-SoVITS 合成失败，已重试 {self.max_retries} 次")
+                    raise RuntimeError(f"TTS转换超时，已重试 {self.max_retries} 次: {e}")
+                    
+            except Exception as e:
+                last_exception = e
+                logger.error(f"GPT-SoVITS 合成失败 (尝试 {attempt + 1}/{self.max_retries}): {e}")
+                if attempt < self.max_retries - 1:
+                    logger.info(f"等待 {self.retry_delay} 秒后重试...")
+                    time.sleep(self.retry_delay)
+                else:
+                    logger.error(f"GPT-SoVITS 合成最终失败，已重试 {self.max_retries} 次")
+                    raise RuntimeError(f"TTS转换失败，已重试 {self.max_retries} 次: {e}")
+        
+        # 如果所有重试都失败了
+        if last_exception:
+            raise RuntimeError(f"TTS转换失败: {last_exception}")
+        else:
+            raise RuntimeError("TTS转换失败: 未知错误")
     
     def synthesize_sync(
         self,

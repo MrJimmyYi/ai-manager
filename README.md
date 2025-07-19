@@ -177,6 +177,10 @@ curl http://localhost:8000/health
 | `MYVOICE_PORT` | 8000 | 服务器端口 |
 | `MYVOICE_OLLAMA_URL` | http://localhost:11434 | Ollama服务地址 |
 | `MYVOICE_OLLAMA_MODEL` | qwen3:14b | Ollama模型名称 |
+| `MYVOICE_OLLAMA_TEMPERATURE` | 0.7 | 温度参数 |
+| `MYVOICE_OLLAMA_MAX_TOKENS` | 2048 | 最大生成token数 |
+| `MYVOICE_OLLAMA_TIMEOUT` | 60 | 请求超时时间(秒) |
+| `MYVOICE_OLLAMA_ENABLE_THINKING` | false | 是否启用thinking功能 |
 | `MYVOICE_SENSEVOICE_MODEL` | iic/SenseVoiceSmall | SenseVoice模型名称 |
 | `MYVOICE_SENSEVOICE_LANGUAGE` | auto | 语音识别语言(auto/zh/en/yue/ja/ko) |
 | `MYVOICE_SENSEVOICE_USE_VAD` | true | 是否使用语音活动检测 |
@@ -188,6 +192,9 @@ curl http://localhost:8000/health
 | `MYVOICE_GPTSOVITS_TEMPERATURE` | 1.0 | GPT-SoVITS温度参数 |
 | `MYVOICE_GPTSOVITS_TOP_P` | 1.0 | GPT-SoVITS Top P参数 |
 | `MYVOICE_GPTSOVITS_TOP_K` | 5 | GPT-SoVITS Top K参数 |
+| `MYVOICE_GPTSOVITS_TIMEOUT` | 120.0 | TTS请求超时时间(秒) |
+| `MYVOICE_GPTSOVITS_MAX_RETRIES` | 3 | TTS请求最大重试次数 |
+| `MYVOICE_GPTSOVITS_RETRY_DELAY` | 2.0 | TTS重试延迟时间(秒) |
 | `MYVOICE_TTS_ENABLED` | true | 是否启用TTS语音合成 |
 | `MYVOICE_MEMORY_WINDOW` | 10 | 对话记忆窗口大小 |
 
@@ -307,6 +314,19 @@ MYVOICE_SENSEVOICE_LANGUAGE=auto
    - 确保Python版本>=3.10
    - 更新uv：`curl -LsSf https://astral.sh/uv/install.sh | sh`
    - 清理缓存：`uv cache clean`
+
+5. **TTS转换超时问题**
+   - 增加超时时间：`MYVOICE_GPTSOVITS_TIMEOUT=180.0`
+   - 增加重试次数：`MYVOICE_GPTSOVITS_MAX_RETRIES=5`
+   - 检查GPT-SoVITS服务状态：`curl http://127.0.0.1:9880/`
+   - 确保参考音频文件存在且可访问
+   - 对于长文本，考虑分段处理
+
+6. **Ollama Thinking功能问题**
+   - 禁用thinking功能：`MYVOICE_OLLAMA_ENABLE_THINKING=false`
+   - 检查模型配置：某些模型可能默认启用thinking
+   - 如果仍有thinking标记，尝试重新加载模型：`ollama pull qwen3:14b`
+   - 检查Ollama版本：确保使用最新版本
 
 ### 日志调试
 

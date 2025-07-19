@@ -28,6 +28,7 @@ class AppConfig(BaseSettings):
     ollama_temperature: float = Field(default=0.7, description="温度参数")
     ollama_max_tokens: int = Field(default=2048, description="最大token数")
     ollama_timeout: int = Field(default=60, description="请求超时时间(秒)")
+    ollama_enable_thinking: bool = Field(default=False, description="是否启用thinking功能")
     
     # SenseVoice模型配置
     sensevoice_model: str = Field(default="iic/SenseVoiceSmall", description="SenseVoice模型名称")
@@ -59,6 +60,9 @@ class AppConfig(BaseSettings):
     gptsovits_repetition_penalty: float = Field(default=1.35, description="重复惩罚")
     gptsovits_sample_steps: int = Field(default=32, description="采样步数")
     gptsovits_super_sampling: bool = Field(default=False, description="超采样")
+    gptsovits_timeout: float = Field(default=120.0, description="TTS请求超时时间(秒)")
+    gptsovits_max_retries: int = Field(default=3, description="TTS请求最大重试次数")
+    gptsovits_retry_delay: float = Field(default=2.0, description="TTS重试延迟时间(秒)")
     tts_enabled: bool = Field(default=True, description="是否启用TTS功能")
     
     # 对话记忆配置
@@ -109,6 +113,7 @@ def get_ollama_config() -> dict:
         "temperature": config.ollama_temperature,
         "max_tokens": config.ollama_max_tokens,
         "timeout": config.ollama_timeout,
+        "enable_thinking": config.ollama_enable_thinking,
     }
 
 def get_sensevoice_config() -> dict:
@@ -163,6 +168,9 @@ def get_gptsovits_config() -> dict:
         "repetition_penalty": config.gptsovits_repetition_penalty,
         "sample_steps": config.gptsovits_sample_steps,
         "super_sampling": config.gptsovits_super_sampling,
+        "timeout": config.gptsovits_timeout,
+        "max_retries": config.gptsovits_max_retries,
+        "retry_delay": config.gptsovits_retry_delay,
         "enabled": config.tts_enabled,
     }
 

@@ -48,7 +48,8 @@ llm_handler = LLMHandler(
     ollama_url=config.ollama_url,
     max_tokens=config.ollama_max_tokens,
     temperature=config.ollama_temperature,
-    memory_window=config.memory_window
+    memory_window=config.memory_window,
+    enable_thinking=config.ollama_enable_thinking
 )
 tts_processor = None
 if config.tts_enabled and TTS_AVAILABLE and TTSProcessor:
@@ -75,7 +76,10 @@ if config.tts_enabled and TTS_AVAILABLE and TTSProcessor:
             parallel_infer=gptsovits_config["parallel_infer"],
             repetition_penalty=gptsovits_config["repetition_penalty"],
             sample_steps=gptsovits_config["sample_steps"],
-            super_sampling=gptsovits_config["super_sampling"]
+            super_sampling=gptsovits_config["super_sampling"],
+            timeout=gptsovits_config["timeout"],
+            max_retries=gptsovits_config["max_retries"],
+            retry_delay=gptsovits_config["retry_delay"]
         )
         logger.info("GPT-SoVITS处理器初始化成功")
     except Exception as e:

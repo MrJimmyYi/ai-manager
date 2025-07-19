@@ -44,7 +44,8 @@ class LLMHandler:
                  ollama_url: str = "http://localhost:11434",
                  max_tokens: int = 2048,
                  temperature: float = 0.7,
-                 memory_window: int = 10):
+                 memory_window: int = 10,
+                 enable_thinking: bool = False):
         """
         初始化LLM处理器
         
@@ -60,6 +61,7 @@ class LLMHandler:
         self.max_tokens = max_tokens
         self.temperature = temperature
         self.memory_window = memory_window
+        self.enable_thinking = enable_thinking
         
         # 初始化LLM
         self.llm = None
@@ -80,22 +82,32 @@ class LLMHandler:
                 base_url=self.ollama_url,
                 temperature=self.temperature,
                 num_predict=self.max_tokens,
-                verbose=False
+                verbose=False,
+                options={
+                    "enable_thinking": self.enable_thinking,  # 根据配置启用/禁用thinking功能
+                    "thinking_pattern": None if not self.enable_thinking else None,   # 清除thinking模式
+                    "stop": ["<think>", "</think>", "<thinking>", "</thinking>"],  # 停止生成thinking标记
+                    "raw": True  # 使用原始模式，避免额外处理
+                }
             )
             
             # 创建对话历史
             self.history = InMemoryHistory(max_messages=self.memory_window * 2)  # 乘以2因为包含用户和AI消息
             
             # 创建提示模板
-            prompt = ChatPromptTemplate.from_messages([
-                ("system", """你是一个智能语音助手，名叫Jarvis。你的特点是：
+            system_prompt = """你是一个智能语音助手，名叫Jarvis。你的特点是：
 1. 友好、有帮助、富有同理心
 2. 能够理解用户的语音输入，并给出准确、有用的回答
 3. 回答要简洁明了，避免过于冗长
 4. 如果不确定答案，要诚实地说明
 5. 保持对话的连贯性和上下文感知
 
-请根据用户的语音输入，给出恰当的回复。"""),
+重要：请直接回答用户的问题，不要使用任何思考标记（如<think>、<thinking>等），不要显示你的思考过程。
+
+请根据用户的语音输入，给出恰当的回复。"""
+            
+            prompt = ChatPromptTemplate.from_messages([
+                ("system", system_prompt),
                 MessagesPlaceholder(variable_name="history"),
                 ("human", "{input}")
             ])
@@ -170,11 +182,47 @@ class LLMHandler:
                 config={"configurable": {"session_id": "default"}}
             )
             
-            return response.strip() if response else None
+            if response:
+                # 过滤掉thinking标记
+                cleaned_response = self._remove_thinking_tags(response.strip())
+                return cleaned_response
+            else:
+                return None
             
         except Exception as e:
             logger.error(f"同步处理文本时出错: {e}")
             return None
+    
+    def _remove_thinking_tags(self, text: str) -> str:
+        """
+        移除thinking标记
+        
+        Args:
+            text: 原始文本
+            
+        Returns:
+            清理后的文本
+        """
+        import re
+        
+        # 定义thinking标记模式
+        thinking_patterns = [
+            r'<think>.*?</think>',  # <think>...</think>
+            r'<thinking>.*?</thinking>',  # <thinking>...</thinking>
+            r'<THINK>.*?</THINK>',  # <THINK>...</THINK>
+            r'<THINKING>.*?</THINKING>',  # <THINKING>...</THINKING>
+        ]
+        
+        # 移除thinking标记及其内容
+        cleaned_text = text
+        for pattern in thinking_patterns:
+            cleaned_text = re.sub(pattern, '', cleaned_text, flags=re.DOTALL | re.IGNORECASE)
+        
+        # 移除多余的空白字符
+        cleaned_text = re.sub(r'\n\s*\n', '\n', cleaned_text)  # 移除多余的空行
+        cleaned_text = cleaned_text.strip()
+        
+        return cleaned_text
     
 
     
