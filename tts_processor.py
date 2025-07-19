@@ -1,178 +1,117 @@
 """
 TTS处理器模块
 
-使用ChatTTS进行文本转语音合成
+使用GPT-SoVITS API服务进行文本转语音合成
 """
 
 import asyncio
 import logging
-import numpy as np
-import torch
-import torchaudio
-from io import BytesIO
-from typing import Union, Optional, Dict, Any, List
+import json
 import base64
-import pickle
+from typing import Optional, Dict, Any
+import aiohttp
+import httpx
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
 class TTSProcessor:
-    """TTS处理器类，使用ChatTTS模型"""
+    """TTS处理器类，使用GPT-SoVITS API服务"""
     
     def __init__(
         self,
-        speaker_idx: Optional[int] = None,
-        speaker_file: Optional[str] = None,
-        use_fixed_speaker: bool = False,
-        temperature: float = 0.3,
-        top_p: float = 0.7,
-        top_k: int = 20,
-        device: str = "auto",
-        sample_rate: int = 24000,
-        compile: bool = False,
-        voice_style: str = "gentle"
+        api_url: str = "http://127.0.0.1:9880",
+        ref_audio_path: str = "is.wav_0000018560_0000302400.wav",
+        aux_ref_audio_paths: Optional[list] = None,
+        prompt_text: str = "Allow me to introduce myself. I am Jarvis, a virtual artificial intelligence, and I'm here to assist you with a variety of tasks as best I can.",
+        prompt_lang: str = "en",
+        text_lang: str = "zh",
+        temperature: float = 1.0,
+        top_p: float = 1.0,
+        top_k: int = 5,
+        text_split_method: str = "cut5",
+        batch_size: int = 1,
+        batch_threshold: float = 0.75,
+        split_bucket: bool = True,
+        speed_factor: float = 1.0,
+        fragment_interval: float = 0.3,
+        seed: int = -1,
+        media_type: str = "wav",
+        streaming_mode: bool = False,
+        parallel_infer: bool = True,
+        repetition_penalty: float = 1.35,
+        sample_steps: int = 32,
+        super_sampling: bool = False
     ):
         """
         初始化TTS处理器
         
         Args:
-            speaker_idx: 说话人索引
-            speaker_file: 固定说话人嵌入文件路径
-            use_fixed_speaker: 是否使用固定说话人
+            api_url: GPT-SoVITS API服务地址
+            ref_audio_path: 参考音频路径
+            aux_ref_audio_paths: 辅助参考音频路径列表
+            prompt_text: 提示文本
+            prompt_lang: 提示文本语言
+            text_lang: 合成文本语言
             temperature: 温度参数
             top_p: Top P采样
             top_k: Top K采样
-            device: 设备
-            sample_rate: 采样率
-            compile: 是否编译模型以提高性能
-            voice_style: 语音风格
+            text_split_method: 文本分割方法
+            batch_size: 批处理大小
+            batch_threshold: 批处理阈值
+            split_bucket: 是否分割桶
+            speed_factor: 速度因子
+            fragment_interval: 片段间隔
+            seed: 随机种子
+            media_type: 媒体类型
+            streaming_mode: 流式模式
+            parallel_infer: 并行推理
+            repetition_penalty: 重复惩罚
+            sample_steps: 采样步数
+            super_sampling: 超采样
         """
-        self.speaker_idx = speaker_idx
-        self.speaker_file = speaker_file
-        self.use_fixed_speaker = use_fixed_speaker
+        self.api_url = api_url.rstrip('/')
+        self.ref_audio_path = ref_audio_path
+        self.aux_ref_audio_paths = aux_ref_audio_paths or [ref_audio_path]
+        self.prompt_text = prompt_text
+        self.prompt_lang = prompt_lang
+        self.text_lang = text_lang
         self.temperature = temperature
         self.top_p = top_p
         self.top_k = top_k
-        self.sample_rate = sample_rate
-        self.compile = compile
-        self.voice_style = voice_style
-        self.chat = None
-        self.device = self._get_device(device)
-        self.rand_spk = None
-        self.fixed_spk = None
+        self.text_split_method = text_split_method
+        self.batch_size = batch_size
+        self.batch_threshold = batch_threshold
+        self.split_bucket = split_bucket
+        self.speed_factor = speed_factor
+        self.fragment_interval = fragment_interval
+        self.seed = seed
+        self.media_type = media_type
+        self.streaming_mode = streaming_mode
+        self.parallel_infer = parallel_infer
+        self.repetition_penalty = repetition_penalty
+        self.sample_steps = sample_steps
+        self.super_sampling = super_sampling
         
-        # 根据语音风格调整参数
-        self._adjust_style_parameters()
+        # 验证参考音频文件是否存在
+        self._validate_ref_audio()
         
-        # 初始化模型
-        self._initialize_model()
+        logger.info(f"GPT-SoVITS TTS处理器初始化成功")
+        logger.info(f"API地址: {self.api_url}")
+        logger.info(f"参考音频: {self.ref_audio_path}")
+        logger.info(f"文本语言: {self.text_lang}")
     
-    def _adjust_style_parameters(self):
-        """根据语音风格调整参数"""
-        style_configs = {
-            "gentle": {
-                "temperature": 0.3,
-                "top_p": 0.7,
-                "top_k": 20,
-                "refine_prompt": "[oral_2][laugh_0][break_2]"
-            },
-            "sweet": {
-                "temperature": 0.2,
-                "top_p": 0.8,
-                "top_k": 15,
-                "refine_prompt": "[oral_3][laugh_1][break_1]"
-            },
-            "mature": {
-                "temperature": 0.4,
-                "top_p": 0.6,
-                "top_k": 25,
-                "refine_prompt": "[oral_1][laugh_0][break_3]"
-            },
-            "energetic": {
-                "temperature": 0.5,
-                "top_p": 0.9,
-                "top_k": 30,
-                "refine_prompt": "[oral_4][laugh_2][break_1]"
-            }
-        }
+    def _validate_ref_audio(self):
+        """验证参考音频文件是否存在"""
+        ref_path = Path(self.ref_audio_path)
+        if not ref_path.exists():
+            logger.warning(f"参考音频文件不存在: {self.ref_audio_path}")
+            logger.info("请确保参考音频文件路径正确")
         
-        if self.voice_style in style_configs:
-            config = style_configs[self.voice_style]
-            self.style_temperature = config["temperature"]
-            self.style_top_p = config["top_p"]
-            self.style_top_k = config["top_k"]
-            self.refine_prompt = config["refine_prompt"]
-        else:
-            # 默认温柔风格
-            self.style_temperature = 0.3
-            self.style_top_p = 0.7
-            self.style_top_k = 20
-            self.refine_prompt = "[oral_2][laugh_0][break_2]"
-    
-    def _get_device(self, device: str) -> str:
-        """获取设备"""
-        if device == "auto":
-            if torch.cuda.is_available():
-                return "cuda"
-            elif torch.backends.mps.is_available():
-                return "mps"
-            else:
-                return "cpu"
-        return device
-    
-    def _initialize_model(self):
-        """初始化ChatTTS模型"""
-        try:
-            logger.info("正在初始化ChatTTS模型...")
-            
-            import ChatTTS
-            
-            self.chat = ChatTTS.Chat()
-            self.chat.load(compile=self.compile)
-            
-            # 加载固定说话人
-            if self.use_fixed_speaker and self.speaker_file:
-                self.fixed_spk = self._load_fixed_speaker(self.speaker_file)
-                if self.fixed_spk is not None:
-                    logger.info(f"已加载固定说话人: {self.speaker_file}")
-                else:
-                    logger.warning("加载固定说话人失败，将使用随机说话人")
-            
-            # 如果没有固定说话人，生成随机说话人
-            if self.fixed_spk is None and self.speaker_idx is None:
-                self.rand_spk = self.chat.sample_random_speaker()
-                logger.info("生成随机说话人")
-            
-            logger.info(f"ChatTTS模型初始化成功，设备: {self.device}")
-            logger.info(f"语音风格: {self.voice_style}")
-            
-        except Exception as e:
-            logger.error(f"ChatTTS模型初始化失败: {e}")
-            raise
-    
-    def _load_fixed_speaker(self, speaker_file: str) -> Optional[Any]:
-        """加载固定说话人嵌入"""
-        try:
-            speaker_path = Path(speaker_file)
-            
-            # 如果是相对路径，在speakers目录中查找
-            if not speaker_path.is_absolute():
-                speaker_path = Path("speakers") / speaker_file
-            
-            if not speaker_path.exists():
-                logger.error(f"说话人文件不存在: {speaker_path}")
-                return None
-            
-            with open(speaker_path, 'rb') as f:
-                speaker_emb = pickle.load(f)
-            
-            logger.info(f"成功加载固定说话人: {speaker_path}")
-            return speaker_emb
-            
-        except Exception as e:
-            logger.error(f"加载固定说话人失败: {e}")
-            return None
+        for aux_path in self.aux_ref_audio_paths:
+            aux_ref_path = Path(aux_path)
+            if not aux_ref_path.exists():
+                logger.warning(f"辅助参考音频文件不存在: {aux_path}")
     
     async def synthesize(
         self,
@@ -188,127 +127,92 @@ class TTSProcessor:
         
         Args:
             text: 要合成的文本
-            speaker_idx: 说话人索引（可选）
+            speaker_idx: 说话人索引（GPT-SoVITS中不使用）
             temperature: 温度参数（可选）
             top_p: Top P采样（可选）
             top_k: Top K采样（可选）
-            use_refinement: 是否使用文本优化
+            use_refinement: 是否使用文本优化（GPT-SoVITS中不使用）
             
         Returns:
             音频数据（bytes）
         """
-        if not self.chat:
-            raise RuntimeError("ChatTTS模型未初始化")
-        
         try:
             # 使用参数或默认值
             _temperature = temperature or self.temperature
             _top_p = top_p or self.top_p
             _top_k = top_k or self.top_k
             
-            logger.info(f"正在合成语音: {text[:50]}...")
+            logger.info(f"正在使用GPT-SoVITS合成语音: {text[:50]}...")
             
             # 在线程池中执行合成
             loop = asyncio.get_event_loop()
-            audio_array = await loop.run_in_executor(
-                None, self._synthesize_sync, text, speaker_idx, _temperature, _top_p, _top_k, use_refinement
+            audio_bytes = await loop.run_in_executor(
+                None, self._synthesize_sync, text, _temperature, _top_p, _top_k
             )
             
-            # 转换为WAV格式
-            audio_bytes = self._array_to_wav(audio_array)
-            
-            logger.info(f"语音合成完成，音频长度: {len(audio_bytes)} bytes")
+            logger.info(f"GPT-SoVITS语音合成完成，音频长度: {len(audio_bytes)} bytes")
             return audio_bytes
             
         except Exception as e:
-            logger.error(f"语音合成失败: {e}")
+            logger.error(f"GPT-SoVITS语音合成失败: {e}")
             raise
     
     def _synthesize_sync(
         self,
         text: str,
-        speaker_idx: Optional[int],
         temperature: float,
         top_p: float,
-        top_k: int,
-        use_refinement: bool
-    ) -> np.ndarray:
+        top_k: int
+    ) -> bytes:
         """同步合成语音"""
         try:
-            import ChatTTS
+            # 构建请求数据
+            request_data = {
+                "text": text,
+                "text_lang": self.text_lang,
+                "ref_audio_path": self.ref_audio_path,
+                "aux_ref_audio_paths": self.aux_ref_audio_paths,
+                "prompt_lang": self.prompt_lang,
+                "prompt_text": self.prompt_text,
+                "top_k": top_k,
+                "top_p": top_p,
+                "temperature": temperature,
+                "text_split_method": self.text_split_method,
+                "batch_size": self.batch_size,
+                "batch_threshold": self.batch_threshold,
+                "split_bucket": self.split_bucket,
+                "speed_factor": self.speed_factor,
+                "fragment_interval": self.fragment_interval,
+                "seed": self.seed,
+                "media_type": self.media_type,
+                "streaming_mode": self.streaming_mode,
+                "parallel_infer": self.parallel_infer,
+                "repetition_penalty": self.repetition_penalty,
+                "sample_steps": self.sample_steps,
+                "super_sampling": self.super_sampling
+            }
             
-            # 确定使用哪个说话人
-            speaker_emb = None
-            if self.fixed_spk is not None:
-                speaker_emb = self.fixed_spk
-                logger.info("使用固定说话人")
-            elif self.rand_spk is not None:
-                speaker_emb = self.rand_spk
-                logger.info("使用随机说话人")
-            else:
-                logger.info("使用默认说话人")
-            
-            # 使用风格参数或传入的参数
-            final_temperature = temperature if temperature != self.temperature else self.style_temperature
-            final_top_p = top_p if top_p != self.top_p else self.style_top_p
-            final_top_k = top_k if top_k != self.top_k else self.style_top_k
-            
-            # 设置推理参数
-            params_infer_code = ChatTTS.Chat.InferCodeParams(
-                spk_emb=speaker_emb,
-                temperature=final_temperature,
-                top_P=final_top_p,
-                top_K=final_top_k,
+            # 发送HTTP请求到GPT-SoVITS API
+            response = httpx.post(
+                f"{self.api_url}/tts",
+                json=request_data,
+                headers={
+                    "accept": "application/json",
+                    "Content-Type": "application/json"
+                },
+                timeout=60.0  # 60秒超时
             )
             
-            # 设置文本优化参数
-            params_refine_text = None
-            if use_refinement:
-                params_refine_text = ChatTTS.Chat.RefineTextParams(
-                    prompt=self.refine_prompt,
-                )
-            
-            logger.info(f"推理参数: T={final_temperature}, P={final_top_p}, K={final_top_k}")
-            logger.info(f"文本优化: {self.refine_prompt}")
-            
-            # 执行推理
-            wavs = self.chat.infer(
-                [text],
-                params_refine_text=params_refine_text,
-                params_infer_code=params_infer_code,
-            )
-            
-            if wavs and len(wavs) > 0:
-                return wavs[0]
+            if response.status_code == 200:
+                # 返回音频数据
+                return response.content
             else:
-                raise RuntimeError("ChatTTS推理失败，未生成音频")
+                error_msg = f"GPT-SoVITS API请求失败: {response.status_code} - {response.text}"
+                logger.error(error_msg)
+                raise RuntimeError(error_msg)
                 
         except Exception as e:
-            logger.error(f"ChatTTS推理出错: {e}")
-            raise
-    
-    def _array_to_wav(self, audio_array: np.ndarray) -> bytes:
-        """将音频数组转换为WAV格式的bytes"""
-        try:
-            buffer = BytesIO()
-            
-            # ChatTTS输出的音频数据需要转换为torch tensor
-            if isinstance(audio_array, np.ndarray):
-                audio_tensor = torch.from_numpy(audio_array)
-            else:
-                audio_tensor = audio_array
-            
-            # 确保音频张量是正确的形状
-            if audio_tensor.dim() == 1:
-                audio_tensor = audio_tensor.unsqueeze(0)
-            
-            # 保存为WAV格式
-            torchaudio.save(buffer, audio_tensor, self.sample_rate, format='wav')
-            buffer.seek(0)
-            return buffer.read()
-            
-        except Exception as e:
-            logger.error(f"音频格式转换失败: {e}")
+            logger.error(f"GPT-SoVITS同步合成失败: {e}")
             raise
     
     def synthesize_sync(
@@ -321,100 +225,129 @@ class TTSProcessor:
         use_refinement: bool = True
     ) -> bytes:
         """
-        同步合成语音
+        同步合成语音（兼容接口）
         
         Args:
             text: 要合成的文本
-            speaker_idx: 说话人索引（可选）
+            speaker_idx: 说话人索引（GPT-SoVITS中不使用）
             temperature: 温度参数（可选）
             top_p: Top P采样（可选）
             top_k: Top K采样（可选）
-            use_refinement: 是否使用文本优化
+            use_refinement: 是否使用文本优化（GPT-SoVITS中不使用）
             
         Returns:
             音频数据（bytes）
         """
-        if not self.chat:
-            raise RuntimeError("ChatTTS模型未初始化")
+        _temperature = temperature or self.temperature
+        _top_p = top_p or self.top_p
+        _top_k = top_k or self.top_k
         
-        try:
-            # 使用参数或默认值
-            _temperature = temperature or self.temperature
-            _top_p = top_p or self.top_p
-            _top_k = top_k or self.top_k
-            
-            logger.info(f"正在合成语音: {text[:50]}...")
-            
-            # 执行合成
-            audio_array = self._synthesize_sync(text, speaker_idx, _temperature, _top_p, _top_k, use_refinement)
-            
-            # 转换为WAV格式
-            audio_bytes = self._array_to_wav(audio_array)
-            
-            logger.info(f"语音合成完成，音频长度: {len(audio_bytes)} bytes")
-            return audio_bytes
-            
-        except Exception as e:
-            logger.error(f"语音合成失败: {e}")
-            raise
+        return self._synthesize_sync(text, _temperature, _top_p, _top_k)
     
-    def sample_random_speaker(self) -> Any:
-        """采样一个随机说话人"""
-        if not self.chat:
-            raise RuntimeError("ChatTTS模型未初始化")
+    async def check_api_availability(self) -> bool:
+        """
+        检查GPT-SoVITS API是否可用
         
+        Returns:
+            API是否可用
+        """
         try:
-            return self.chat.sample_random_speaker()
+            async with aiohttp.ClientSession() as session:
+                # 尝试连接根端点，404 也是正常的
+                async with session.get(f"{self.api_url}/", timeout=5.0) as response:
+                    return response.status in [200, 404]
         except Exception as e:
-            logger.error(f"采样随机说话人失败: {e}")
-            raise
+            logger.error(f"检查GPT-SoVITS API可用性失败: {e}")
+            return False
     
-    def set_speaker(self, speaker_emb: Any):
-        """设置说话人嵌入"""
-        self.rand_spk = speaker_emb
-        logger.info("说话人设置成功")
+    def set_ref_audio(self, ref_audio_path: str):
+        """
+        设置参考音频路径
+        
+        Args:
+            ref_audio_path: 参考音频路径
+        """
+        self.ref_audio_path = ref_audio_path
+        self.aux_ref_audio_paths = [ref_audio_path]
+        self._validate_ref_audio()
+        logger.info(f"已设置参考音频: {ref_audio_path}")
+    
+    def set_prompt(self, prompt_text: str, prompt_lang: str = "en"):
+        """
+        设置提示文本
+        
+        Args:
+            prompt_text: 提示文本
+            prompt_lang: 提示文本语言
+        """
+        self.prompt_text = prompt_text
+        self.prompt_lang = prompt_lang
+        logger.info(f"已设置提示文本: {prompt_text[:50]}...")
+    
+    def set_text_lang(self, text_lang: str):
+        """
+        设置合成文本语言
+        
+        Args:
+            text_lang: 文本语言
+        """
+        self.text_lang = text_lang
+        logger.info(f"已设置文本语言: {text_lang}")
     
     def set_temperature(self, temperature: float):
-        """设置温度参数"""
-        if 0.0 <= temperature <= 1.0:
-            self.temperature = temperature
-            logger.info(f"温度参数设置为: {temperature}")
-        else:
-            logger.warning(f"无效温度参数: {temperature}, 应在0.0-1.0之间")
+        """
+        设置温度参数
+        
+        Args:
+            temperature: 温度参数
+        """
+        self.temperature = temperature
+        logger.info(f"已设置温度参数: {temperature}")
     
     def set_top_p(self, top_p: float):
-        """设置Top P参数"""
-        if 0.0 <= top_p <= 1.0:
-            self.top_p = top_p
-            logger.info(f"Top P参数设置为: {top_p}")
-        else:
-            logger.warning(f"无效Top P参数: {top_p}, 应在0.0-1.0之间")
+        """
+        设置Top P参数
+        
+        Args:
+            top_p: Top P参数
+        """
+        self.top_p = top_p
+        logger.info(f"已设置Top P参数: {top_p}")
     
     def set_top_k(self, top_k: int):
-        """设置Top K参数"""
-        if top_k > 0:
-            self.top_k = top_k
-            logger.info(f"Top K参数设置为: {top_k}")
-        else:
-            logger.warning(f"无效Top K参数: {top_k}, 应大于0")
+        """
+        设置Top K参数
+        
+        Args:
+            top_k: Top K参数
+        """
+        self.top_k = top_k
+        logger.info(f"已设置Top K参数: {top_k}")
     
     def get_model_info(self) -> Dict[str, Any]:
-        """获取模型信息"""
+        """
+        获取模型信息
+        
+        Returns:
+            模型信息字典
+        """
         return {
-            "model_type": "ChatTTS",
-            "speaker_idx": self.speaker_idx,
+            "model_type": "GPT-SoVITS",
+            "api_url": self.api_url,
+            "ref_audio_path": self.ref_audio_path,
+            "prompt_text": self.prompt_text,
+            "prompt_lang": self.prompt_lang,
+            "text_lang": self.text_lang,
             "temperature": self.temperature,
             "top_p": self.top_p,
             "top_k": self.top_k,
-            "device": self.device,
-            "sample_rate": self.sample_rate,
-            "compile": self.compile,
-            "has_random_speaker": self.rand_spk is not None
+            "supported_languages": ["zh", "en", "ja", "ko"],
+            "features": ["TTS", "声音克隆", "多语言支持"]
         }
-
+    
     async def text_to_speech(self, text: str, **kwargs) -> bytes:
         """
-        文本转语音（synthesize方法的别名）
+        文本转语音（兼容接口）
         
         Args:
             text: 要合成的文本
@@ -424,7 +357,7 @@ class TTSProcessor:
             音频数据（bytes）
         """
         return await self.synthesize(text, **kwargs)
-
+    
     def audio_to_base64(self, audio_bytes: bytes) -> str:
         """
         将音频数据转换为Base64编码
@@ -433,41 +366,46 @@ class TTSProcessor:
             audio_bytes: 音频数据
             
         Returns:
-            Base64编码的字符串
+            Base64编码的音频数据
         """
         return base64.b64encode(audio_bytes).decode('utf-8')
 
-# 用于测试的函数
+
 def test_tts_processor():
-    """测试ChatTTS处理器"""
-    try:
-        logger.info("开始测试ChatTTS处理器...")
+    """测试TTS处理器"""
+    import asyncio
+    
+    async def test():
+        # 创建TTS处理器实例
+        tts = TTSProcessor(
+            api_url="http://127.0.0.1:9880",
+            ref_audio_path="is.wav_0000018560_0000302400.wav",
+            text_lang="zh"
+        )
         
-        # 创建TTS处理器
-        tts = TTSProcessor()
+        # 检查API可用性
+        is_available = await tts.check_api_availability()
+        print(f"API可用性: {is_available}")
         
-        # 测试合成
-        test_text = "你好，这是一个语音合成测试。ChatTTS为对话场景优化，能够生成自然流畅的语音。"
-        audio_bytes = tts.synthesize_sync(test_text)
-        
-        # 保存测试音频文件
-        with open("test_chattts.wav", "wb") as f:
-            f.write(audio_bytes)
-        
-        logger.info("ChatTTS测试成功！音频已保存为 test_chattts.wav")
-        print("ChatTTS测试成功！音频已保存为 test_chattts.wav")
-        return True
-        
-    except Exception as e:
-        logger.error(f"ChatTTS测试失败: {e}")
-        print(f"ChatTTS测试失败: {e}")
-        return False
+        if is_available:
+            # 测试语音合成
+            text = "你好，我是Jarvis，很高兴为您服务。"
+            try:
+                audio_data = await tts.synthesize(text)
+                print(f"合成成功，音频长度: {len(audio_data)} bytes")
+                
+                # 保存测试音频
+                with open("test_output.wav", "wb") as f:
+                    f.write(audio_data)
+                print("测试音频已保存为 test_output.wav")
+                
+            except Exception as e:
+                print(f"合成失败: {e}")
+        else:
+            print("GPT-SoVITS API不可用，请检查服务是否启动")
+    
+    asyncio.run(test())
+
 
 if __name__ == "__main__":
-    # 配置日志
-    logging.basicConfig(
-        level=logging.INFO,
-        format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
-    )
-    
     test_tts_processor() 

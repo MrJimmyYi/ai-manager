@@ -37,17 +37,28 @@ class AppConfig(BaseSettings):
     sensevoice_max_segment_time: int = Field(default=30000, description="VAD最大分段时间(毫秒)")
     sensevoice_use_itn: bool = Field(default=True, description="是否使用逆文本标准化")
     
-    # ChatTTS配置
-    chattts_speaker_idx: Optional[int] = Field(default=None, description="说话人索引")
-    chattts_speaker_file: Optional[str] = Field(default=None, description="固定说话人嵌入文件路径")
-    chattts_use_fixed_speaker: bool = Field(default=False, description="是否使用固定说话人")
-    chattts_temperature: float = Field(default=0.3, description="温度参数")
-    chattts_top_p: float = Field(default=0.7, description="Top P采样")
-    chattts_top_k: int = Field(default=20, description="Top K采样")
-    chattts_device: str = Field(default="auto", description="设备类型")
-    chattts_sample_rate: int = Field(default=24000, description="音频采样率")
-    chattts_compile: bool = Field(default=False, description="是否编译模型以提高性能")
-    chattts_voice_style: str = Field(default="gentle", description="语音风格: gentle, sweet, mature, energetic")
+    # GPT-SoVITS配置
+    gptsovits_api_url: str = Field(default="http://127.0.0.1:9880", description="GPT-SoVITS API服务地址")
+    gptsovits_ref_audio_path: str = Field(default="/Volumes/WD_DISK/data/code/github/GPT-SoVITS/output/slicer_opt/jarvis.wav_0000018560_0000302400.wav", description="参考音频路径")
+    gptsovits_prompt_text: str = Field(default="Allow me to introduce myself. I am Jarvis, a virtual artificial intelligence, and I'm here to assist you with a variety of tasks as best I can.", description="提示文本")
+    gptsovits_prompt_lang: str = Field(default="en", description="提示文本语言")
+    gptsovits_text_lang: str = Field(default="zh", description="合成文本语言")
+    gptsovits_temperature: float = Field(default=1.0, description="温度参数")
+    gptsovits_top_p: float = Field(default=1.0, description="Top P采样")
+    gptsovits_top_k: int = Field(default=5, description="Top K采样")
+    gptsovits_text_split_method: str = Field(default="cut5", description="文本分割方法")
+    gptsovits_batch_size: int = Field(default=1, description="批处理大小")
+    gptsovits_batch_threshold: float = Field(default=0.75, description="批处理阈值")
+    gptsovits_split_bucket: bool = Field(default=True, description="是否分割桶")
+    gptsovits_speed_factor: float = Field(default=1.0, description="速度因子")
+    gptsovits_fragment_interval: float = Field(default=0.3, description="片段间隔")
+    gptsovits_seed: int = Field(default=-1, description="随机种子")
+    gptsovits_media_type: str = Field(default="wav", description="媒体类型")
+    gptsovits_streaming_mode: bool = Field(default=False, description="流式模式")
+    gptsovits_parallel_infer: bool = Field(default=True, description="并行推理")
+    gptsovits_repetition_penalty: float = Field(default=1.35, description="重复惩罚")
+    gptsovits_sample_steps: int = Field(default=32, description="采样步数")
+    gptsovits_super_sampling: bool = Field(default=False, description="超采样")
     tts_enabled: bool = Field(default=True, description="是否启用TTS功能")
     
     # 对话记忆配置
@@ -128,19 +139,30 @@ def get_audio_config() -> dict:
         "max_duration": config.audio_max_duration,
     }
 
-def get_chattts_config() -> dict:
-    """获取ChatTTS配置"""
+def get_gptsovits_config() -> dict:
+    """获取GPT-SoVITS配置"""
     return {
-        "speaker_idx": config.chattts_speaker_idx,
-        "speaker_file": config.chattts_speaker_file,
-        "use_fixed_speaker": config.chattts_use_fixed_speaker,
-        "temperature": config.chattts_temperature,
-        "top_p": config.chattts_top_p,
-        "top_k": config.chattts_top_k,
-        "device": config.chattts_device,
-        "sample_rate": config.chattts_sample_rate,
-        "compile": config.chattts_compile,
-        "voice_style": config.chattts_voice_style,
+        "api_url": config.gptsovits_api_url,
+        "ref_audio_path": config.gptsovits_ref_audio_path,
+        "prompt_text": config.gptsovits_prompt_text,
+        "prompt_lang": config.gptsovits_prompt_lang,
+        "text_lang": config.gptsovits_text_lang,
+        "temperature": config.gptsovits_temperature,
+        "top_p": config.gptsovits_top_p,
+        "top_k": config.gptsovits_top_k,
+        "text_split_method": config.gptsovits_text_split_method,
+        "batch_size": config.gptsovits_batch_size,
+        "batch_threshold": config.gptsovits_batch_threshold,
+        "split_bucket": config.gptsovits_split_bucket,
+        "speed_factor": config.gptsovits_speed_factor,
+        "fragment_interval": config.gptsovits_fragment_interval,
+        "seed": config.gptsovits_seed,
+        "media_type": config.gptsovits_media_type,
+        "streaming_mode": config.gptsovits_streaming_mode,
+        "parallel_infer": config.gptsovits_parallel_infer,
+        "repetition_penalty": config.gptsovits_repetition_penalty,
+        "sample_steps": config.gptsovits_sample_steps,
+        "super_sampling": config.gptsovits_super_sampling,
         "enabled": config.tts_enabled,
     }
 
@@ -154,7 +176,9 @@ def print_config():
     print(f"Ollama地址: {config.ollama_url}")
     print(f"Ollama模型: {config.ollama_model}")
     print(f"SenseVoice模型: {config.sensevoice_model}")
-    print(f"ChatTTS温度: {config.chattts_temperature}")
+    print(f"GPT-SoVITS API地址: {config.gptsovits_api_url}")
+    print(f"GPT-SoVITS参考音频: {config.gptsovits_ref_audio_path}")
+    print(f"GPT-SoVITS温度: {config.gptsovits_temperature}")
     print(f"TTS启用: {config.tts_enabled}")
     print(f"记忆窗口: {config.memory_window}")
     print(f"日志级别: {config.log_level}")

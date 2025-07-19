@@ -16,7 +16,7 @@ from typing import Dict, List
 from audio_processor import AudioProcessor
 from llm_handler import LLMHandler
 from websocket_manager import WebSocketManager
-from config import config, print_config, get_chattts_config
+from config import config, print_config, get_gptsovits_config
 
 # 配置日志
 logging.basicConfig(
@@ -25,12 +25,12 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-# 尝试导入ChatTTS处理器，如果失败则设为None
+# 尝试导入GPT-SoVITS处理器，如果失败则设为None
 try:
     from tts_processor import TTSProcessor
     TTS_AVAILABLE = True
 except ImportError as e:
-    logger.warning(f"ChatTTS处理器不可用: {e}")
+    logger.warning(f"GPT-SoVITS处理器不可用: {e}")
     TTSProcessor = None
     TTS_AVAILABLE = False
 
@@ -53,27 +53,38 @@ llm_handler = LLMHandler(
 tts_processor = None
 if config.tts_enabled and TTS_AVAILABLE and TTSProcessor:
     try:
-        chattts_config = get_chattts_config()
+        gptsovits_config = get_gptsovits_config()
         tts_processor = TTSProcessor(
-            speaker_idx=chattts_config["speaker_idx"],
-            speaker_file=chattts_config["speaker_file"],
-            use_fixed_speaker=chattts_config["use_fixed_speaker"],
-            temperature=chattts_config["temperature"],
-            top_p=chattts_config["top_p"],
-            top_k=chattts_config["top_k"],
-            device=chattts_config["device"],
-            sample_rate=chattts_config["sample_rate"],
-            compile=chattts_config["compile"],
-            voice_style=chattts_config["voice_style"]
+            api_url=gptsovits_config["api_url"],
+            ref_audio_path=gptsovits_config["ref_audio_path"],
+            prompt_text=gptsovits_config["prompt_text"],
+            prompt_lang=gptsovits_config["prompt_lang"],
+            text_lang=gptsovits_config["text_lang"],
+            temperature=gptsovits_config["temperature"],
+            top_p=gptsovits_config["top_p"],
+            top_k=gptsovits_config["top_k"],
+            text_split_method=gptsovits_config["text_split_method"],
+            batch_size=gptsovits_config["batch_size"],
+            batch_threshold=gptsovits_config["batch_threshold"],
+            split_bucket=gptsovits_config["split_bucket"],
+            speed_factor=gptsovits_config["speed_factor"],
+            fragment_interval=gptsovits_config["fragment_interval"],
+            seed=gptsovits_config["seed"],
+            media_type=gptsovits_config["media_type"],
+            streaming_mode=gptsovits_config["streaming_mode"],
+            parallel_infer=gptsovits_config["parallel_infer"],
+            repetition_penalty=gptsovits_config["repetition_penalty"],
+            sample_steps=gptsovits_config["sample_steps"],
+            super_sampling=gptsovits_config["super_sampling"]
         )
-        logger.info("ChatTTS处理器初始化成功")
+        logger.info("GPT-SoVITS处理器初始化成功")
     except Exception as e:
-        logger.error(f"ChatTTS处理器初始化失败: {e}")
+        logger.error(f"GPT-SoVITS处理器初始化失败: {e}")
         tts_processor = None
 elif not config.tts_enabled:
     logger.info("TTS功能已禁用")
 else:
-    logger.warning("ChatTTS依赖不可用，TTS功能将不可用")
+    logger.warning("GPT-SoVITS依赖不可用，TTS功能将不可用")
 websocket_manager = WebSocketManager()
 
 @app.get("/")
@@ -730,7 +741,7 @@ async def handle_audio_message(websocket: WebSocket, message: Dict):
                         await websocket.send_text(json.dumps({
                             "type": "tts_audio",
                             "content": audio_base64,
-                            "sample_rate": config.chattts_sample_rate
+                            "sample_rate": 24000  # GPT-SoVITS 默认采样率
                         }))
                         
                         logger.info("TTS转换完成")

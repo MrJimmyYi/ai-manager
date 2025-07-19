@@ -5,7 +5,7 @@
 ## 功能特性
 
 - 🎤 **高效语音识别**：使用阿里巴巴SenseVoice模型
-- 🔊 **智能语音合成**：集成ChatTTS模型，将AI回复转换为自然语音
+- 🔊 **智能语音合成**：集成GPT-SoVITS API服务，将AI回复转换为自然语音
 - 🌍 **多语言支持**：支持中文、英文、日文、韩文、粤语等多种语言
 - 🎭 **情感识别**：内置语音情感识别和音频事件检测功能
 - 🤖 **本地大模型**：集成Ollama qwen3:14b模型进行智能对话
@@ -36,7 +36,8 @@ uv sync
 
 安装TTS依赖（可选，用于语音合成功能）：
 ```bash
-python install_tts.py
+# 确保已安装 httpx
+uv add httpx
 ```
 
 ### 2. 安装和配置Ollama
@@ -67,7 +68,7 @@ ollama pull qwen3:14b
 
 创建`.env`文件：
 ```bash
-cp .env.example .env
+cp env.example .env
 ```
 
 根据需要修改配置：
@@ -84,14 +85,29 @@ MYVOICE_OLLAMA_MODEL=qwen3:14b
 MYVOICE_SENSEVOICE_MODEL=iic/SenseVoiceSmall
 MYVOICE_SENSEVOICE_LANGUAGE=auto
 
-# ChatTTS语音合成配置
-MYVOICE_CHATTTS_TEMPERATURE=0.3
-MYVOICE_CHATTTS_TOP_P=0.7
-MYVOICE_CHATTTS_TOP_K=20
+# GPT-SoVITS语音合成配置
+MYVOICE_GPTSOVITS_API_URL=http://127.0.0.1:9880
+MYVOICE_GPTSOVITS_REF_AUDIO_PATH=/Volumes/WD_DISK/data/code/github/GPT-SoVITS/output/slicer_opt/jarvis.wav_0000018560_0000302400.wav
+MYVOICE_GPTSOVITS_PROMPT_TEXT=Allow me to introduce myself. I am Jarvis, a virtual artificial intelligence, and I'm here to assist you with a variety of tasks as best I can.
+MYVOICE_GPTSOVITS_PROMPT_LANG=en
+MYVOICE_GPTSOVITS_TEXT_LANG=zh
+MYVOICE_GPTSOVITS_TEMPERATURE=1.0
+MYVOICE_GPTSOVITS_TOP_P=1.0
+MYVOICE_GPTSOVITS_TOP_K=5
 MYVOICE_TTS_ENABLED=true
 ```
 
-### 4. 启动应用
+### 4. 启动GPT-SoVITS服务
+
+确保GPT-SoVITS服务已启动并运行在配置的地址上：
+```bash
+# 检查GPT-SoVITS服务状态
+curl http://127.0.0.1:9880/health
+```
+
+如果服务未启动，请按照GPT-SoVITS官方文档启动服务。
+
+### 5. 启动应用
 
 ```bash
 # 直接运行
@@ -101,7 +117,7 @@ python main.py
 python start.py
 ```
 
-### 5. 访问应用
+### 6. 访问应用
 
 打开浏览器访问：`http://localhost:8000`
 
@@ -164,9 +180,14 @@ curl http://localhost:8000/health
 | `MYVOICE_SENSEVOICE_MODEL` | iic/SenseVoiceSmall | SenseVoice模型名称 |
 | `MYVOICE_SENSEVOICE_LANGUAGE` | auto | 语音识别语言(auto/zh/en/yue/ja/ko) |
 | `MYVOICE_SENSEVOICE_USE_VAD` | true | 是否使用语音活动检测 |
-| `MYVOICE_CHATTTS_TEMPERATURE` | 0.3 | ChatTTS温度参数(0.0-1.0) |
-| `MYVOICE_CHATTTS_TOP_P` | 0.7 | ChatTTS Top P参数(0.0-1.0) |
-| `MYVOICE_CHATTTS_TOP_K` | 20 | ChatTTS Top K参数 |
+| `MYVOICE_GPTSOVITS_API_URL` | http://127.0.0.1:9880 | GPT-SoVITS API服务地址 |
+| `MYVOICE_GPTSOVITS_REF_AUDIO_PATH` | /Volumes/WD_DISK/data/code/github/GPT-SoVITS/is.wav_0000018560_0000302400.wav | 参考音频路径 |
+| `MYVOICE_GPTSOVITS_PROMPT_TEXT` | Allow me to introduce myself... | 提示文本 |
+| `MYVOICE_GPTSOVITS_PROMPT_LANG` | en | 提示文本语言 |
+| `MYVOICE_GPTSOVITS_TEXT_LANG` | zh | 合成文本语言 |
+| `MYVOICE_GPTSOVITS_TEMPERATURE` | 1.0 | GPT-SoVITS温度参数 |
+| `MYVOICE_GPTSOVITS_TOP_P` | 1.0 | GPT-SoVITS Top P参数 |
+| `MYVOICE_GPTSOVITS_TOP_K` | 5 | GPT-SoVITS Top K参数 |
 | `MYVOICE_TTS_ENABLED` | true | 是否启用TTS语音合成 |
 | `MYVOICE_MEMORY_WINDOW` | 10 | 对话记忆窗口大小 |
 
@@ -177,19 +198,20 @@ curl http://localhost:8000/health
 | iic/SenseVoiceSmall | ~220M | 中文、英文、日文、韩文、粤语 | 低延迟、情感识别、事件检测 | 实时应用、快速响应 |
 | iic/SenseVoiceLarge | ~1.2G | 50+种语言 | 高精度、更多语言支持 | 高精度转录、多语言场景 |
 
-### ChatTTS语音合成特性
+### GPT-SoVITS语音合成特性
 
 | 特性 | 说明 | 可配置参数 |
 |------|------|-----------|
-| 对话优化 | 专为对话场景设计，支持自然的语音节奏 | temperature, top_p, top_k |
-| 多说话人 | 支持随机生成多种音色的说话人 | speaker_idx |
-| 韵律控制 | 支持笑声、停顿等韵律特征控制 | 内置标签控制 |
-| 双语支持 | 支持中文和英文语音合成 | 自动语言检测 |
+| 声音克隆 | 基于参考音频进行高质量声音克隆 | ref_audio_path, prompt_text |
+| 多语言支持 | 支持中文、英文、日文、韩文等多种语言 | text_lang, prompt_lang |
+| 高质量合成 | 基于GPT和SoVITS的高质量语音合成 | temperature, top_p, top_k |
+| 实时推理 | 支持实时语音合成和流式处理 | streaming_mode, parallel_infer |
 
-**说话人选择**：
-- 中文女、中文男
-- 英文女、英文男  
-- 日文女、韩文女
+**配置说明**：
+- `ref_audio_path`: 参考音频文件路径，用于声音克隆
+- `prompt_text`: 提示文本，用于定义说话人的语音特征
+- `text_lang`: 合成文本的语言
+- `prompt_lang`: 提示文本的语言
 
 
 ## 开发指南
@@ -201,14 +223,14 @@ myvoice/
 ├── main.py                  # 主应用服务器
 ├── config.py                # 配置管理
 ├── audio_processor.py       # 音频处理器
-├── tts_processor.py         # TTS语音合成处理器
+├── tts_processor.py         # GPT-SoVITS TTS处理器
 ├── llm_handler.py           # LLM处理器
 ├── websocket_manager.py     # WebSocket管理器
 ├── start.py                 # 启动脚本
 ├── deploy.sh                # 部署脚本
 ├── pyproject.toml           # 项目配置
 ├── README.md               # 文档
-└── .env.example            # 环境变量示例
+└── env.example             # 环境变量示例
 ```
 
 ### 开发环境设置
@@ -230,7 +252,11 @@ uv run mypy *.py
 ### 运行测试
 
 ```bash
+# 运行单元测试
 uv run pytest
+
+# 测试GPT-SoVITS集成
+python test_gptsovits.py
 ```
 
 

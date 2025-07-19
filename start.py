@@ -64,13 +64,13 @@ def check_dependencies():
             print(f"⚠️  TTS依赖缺失：{e}")
             print("请运行：python install_tts.py")
         
-        # 检查ChatTTS（可选）
+        # 检查GPT-SoVITS相关依赖（可选）
         try:
-            import ChatTTS
-            print("✅ ChatTTS可用")
+            import httpx
+            print("✅ GPT-SoVITS依赖检查通过")
         except ImportError:
-            print("⚠️  ChatTTS未安装，TTS功能将不可用")
-            print("请运行：python install_tts.py")
+            print("⚠️  GPT-SoVITS依赖缺失，TTS功能将不可用")
+            print("请运行：uv add httpx")
         
         return True
     except ImportError as e:
@@ -95,16 +95,17 @@ def install_dependencies():
 
 def install_tts_dependencies():
     """安装TTS依赖"""
-    print("正在安装TTS依赖...")
+    print("正在安装GPT-SoVITS依赖...")
     try:
-        subprocess.run([sys.executable, "install_tts.py"], check=True)
-        print("✅ TTS依赖安装成功")
+        subprocess.run(["uv", "add", "httpx"], check=True)
+        print("✅ GPT-SoVITS依赖安装成功")
         return True
     except subprocess.CalledProcessError:
-        print("❌ TTS依赖安装失败")
+        print("❌ GPT-SoVITS依赖安装失败")
         return False
     except FileNotFoundError:
-        print("❌ 未找到install_tts.py脚本")
+        print("❌ 未找到uv命令")
+        print("请先安装uv：curl -LsSf https://astral.sh/uv/install.sh | sh")
         return False
 
 def create_env_file():
@@ -127,9 +128,14 @@ MYVOICE_OLLAMA_MODEL=qwen3:14b
 MYVOICE_SENSEVOICE_MODEL=iic/SenseVoiceSmall
 MYVOICE_SENSEVOICE_LANGUAGE=auto
 MYVOICE_SENSEVOICE_USE_VAD=true
-MYVOICE_CHATTTS_TEMPERATURE=0.3
-MYVOICE_CHATTTS_TOP_P=0.7
-MYVOICE_CHATTTS_TOP_K=20
+MYVOICE_GPTSOVITS_API_URL=http://127.0.0.1:9880
+MYVOICE_GPTSOVITS_REF_AUDIO_PATH=/Volumes/WD_DISK/data/code/github/GPT-SoVITS/output/slicer_opt/jarvis.wav_0000018560_0000302400.wav
+MYVOICE_GPTSOVITS_PROMPT_TEXT=Allow me to introduce myself. I am Jarvis, a virtual artificial intelligence, and I'm here to assist you with a variety of tasks as best I can.
+MYVOICE_GPTSOVITS_PROMPT_LANG=en
+MYVOICE_GPTSOVITS_TEXT_LANG=zh
+MYVOICE_GPTSOVITS_TEMPERATURE=1.0
+MYVOICE_GPTSOVITS_TOP_P=1.0
+MYVOICE_GPTSOVITS_TOP_K=5
 MYVOICE_TTS_ENABLED=true
 MYVOICE_LOG_LEVEL=INFO
 """
@@ -177,16 +183,16 @@ def main():
         
         # 提示安装TTS依赖
         print("\n⚠️  注意：如需使用TTS功能，请运行：")
-        print("python install_tts.py")
+        print("uv add httpx")
         print("或者将 MYVOICE_TTS_ENABLED 设置为 false 来禁用TTS功能")
         
         # 询问是否要安装TTS依赖
-        answer = input("\n是否现在安装TTS依赖？(y/N): ").strip().lower()
+        answer = input("\n是否现在安装GPT-SoVITS依赖？(y/N): ").strip().lower()
         if answer == 'y':
             if install_tts_dependencies():
-                print("✅ TTS依赖安装完成")
+                print("✅ GPT-SoVITS依赖安装完成")
             else:
-                print("❌ TTS依赖安装失败，可稍后手动安装")
+                print("❌ GPT-SoVITS依赖安装失败，可稍后手动安装")
     
     # 创建环境变量文件
     create_env_file()
