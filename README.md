@@ -6,6 +6,7 @@
 
 - 🎤 **高效语音识别**：使用阿里巴巴SenseVoice模型
 - 🔊 **智能语音合成**：集成GPT-SoVITS API服务，将AI回复转换为自然语音
+- 🎯 **VAD语音检测**：基于Silero-VAD的智能语音活动检测，支持自动开始/停止录音
 - 🌍 **多语言支持**：支持中文、英文、日文、韩文、粤语等多种语言
 - 🎭 **情感识别**：内置语音情感识别和音频事件检测功能
 - 🤖 **本地大模型**：集成Ollama qwen3:14b模型进行智能对话
@@ -125,6 +126,7 @@ python start.py
 
 ### Web界面使用
 
+#### 手动录音模式
 1. 打开应用后，点击"开始录音"按钮
 2. 对着麦克风说话
 3. 点击"停止录音"按钮结束录音
@@ -133,6 +135,19 @@ python start.py
    - 将文字发送给AI模型进行分析
    - 显示AI的回复
    - 自动播放AI回复的语音（如果启用TTS）
+
+#### VAD自动录音模式
+1. 点击"启用VAD"按钮启动语音活动检测
+2. 系统会自动监听麦克风
+3. 当检测到语音时，自动开始录音
+4. 当检测到静音时，自动停止录音并处理
+5. 无需手动点击开始/停止按钮，更加智能便捷
+
+**VAD模式优势**：
+- 🎯 自动检测语音开始和结束
+- ⚡ 无需手动操作，更加流畅
+- 🎤 支持连续对话，提升用户体验
+- 🔧 可调节灵敏度参数
 
 ### API接口
 
@@ -181,6 +196,11 @@ curl http://localhost:8000/health
 | `MYVOICE_OLLAMA_MAX_TOKENS` | 2048 | 最大生成token数 |
 | `MYVOICE_OLLAMA_TIMEOUT` | 60 | 请求超时时间(秒) |
 | `MYVOICE_OLLAMA_ENABLE_THINKING` | false | 是否启用thinking功能 |
+| `MYVOICE_VAD_ENABLED` | false | 是否启用VAD功能 |
+| `MYVOICE_VAD_THRESHOLD` | 0.5 | VAD阈值(0-1) |
+| `MYVOICE_VAD_MIN_SPEECH_DURATION_MS` | 250 | 最小语音持续时间(毫秒) |
+| `MYVOICE_VAD_MAX_SPEECH_DURATION_S` | 30.0 | 最大语音持续时间(秒) |
+| `MYVOICE_VAD_MIN_SILENCE_DURATION_MS` | 100 | 最小静音持续时间(毫秒) |
 | `MYVOICE_SENSEVOICE_MODEL` | iic/SenseVoiceSmall | SenseVoice模型名称 |
 | `MYVOICE_SENSEVOICE_LANGUAGE` | auto | 语音识别语言(auto/zh/en/yue/ja/ko) |
 | `MYVOICE_SENSEVOICE_USE_VAD` | true | 是否使用语音活动检测 |
@@ -327,6 +347,13 @@ MYVOICE_SENSEVOICE_LANGUAGE=auto
    - 检查模型配置：某些模型可能默认启用thinking
    - 如果仍有thinking标记，尝试重新加载模型：`ollama pull qwen3:14b`
    - 检查Ollama版本：确保使用最新版本
+
+7. **VAD功能问题**
+   - 启用VAD功能：`MYVOICE_VAD_ENABLED=true`
+   - 调整VAD阈值：`MYVOICE_VAD_THRESHOLD=0.5`（0-1之间，值越小越敏感）
+   - 调整静音检测时间：`MYVOICE_VAD_MIN_SILENCE_DURATION_MS=100`
+   - 检查PyTorch依赖：确保已安装PyTorch和torchaudio
+   - 测试VAD功能：运行`python test_vad.py`
 
 ### 日志调试
 

@@ -73,6 +73,15 @@ class AppConfig(BaseSettings):
     audio_channels: int = Field(default=1, description="音频声道数")
     audio_max_duration: int = Field(default=30, description="最大录音时长(秒)")
     
+    # VAD配置
+    vad_enabled: bool = Field(default=False, description="是否启用VAD功能")
+    vad_threshold: float = Field(default=0.5, description="VAD阈值(0-1)")
+    vad_min_speech_duration_ms: int = Field(default=250, description="最小语音持续时间(毫秒)")
+    vad_max_speech_duration_s: float = Field(default=30.0, description="最大语音持续时间(秒)")
+    vad_min_silence_duration_ms: int = Field(default=100, description="最小静音持续时间(毫秒)")
+    vad_window_size_ms: int = Field(default=30, description="VAD窗口大小(毫秒)")
+    vad_speech_pad_ms: int = Field(default=30, description="语音填充时间(毫秒)")
+    
     # 日志配置
     log_level: str = Field(default="INFO", description="日志级别")
     log_format: str = Field(
@@ -142,6 +151,19 @@ def get_audio_config() -> dict:
         "sample_rate": config.audio_sample_rate,
         "channels": config.audio_channels,
         "max_duration": config.audio_max_duration,
+    }
+
+def get_vad_config() -> dict:
+    """获取VAD配置"""
+    return {
+        "enabled": config.vad_enabled,
+        "threshold": config.vad_threshold,
+        "min_speech_duration_ms": config.vad_min_speech_duration_ms,
+        "max_speech_duration_s": config.vad_max_speech_duration_s,
+        "min_silence_duration_ms": config.vad_min_silence_duration_ms,
+        "window_size_ms": config.vad_window_size_ms,
+        "speech_pad_ms": config.vad_speech_pad_ms,
+        "sample_rate": config.audio_sample_rate,
     }
 
 def get_gptsovits_config() -> dict:

@@ -16,7 +16,16 @@ from typing import Dict, List
 from audio_processor import AudioProcessor
 from llm_handler import LLMHandler
 from websocket_manager import WebSocketManager
-from config import config, print_config, get_gptsovits_config
+from config import config, print_config, get_gptsovits_config, get_vad_config
+
+# 尝试导入VAD处理器，如果失败则设为None
+try:
+    from vad_processor import VADProcessor
+    VAD_AVAILABLE = True
+except ImportError as e:
+    logger.warning(f"VAD处理器不可用: {e}")
+    VADProcessor = None
+    VAD_AVAILABLE = False
 
 # 配置日志
 logging.basicConfig(
@@ -51,6 +60,29 @@ llm_handler = LLMHandler(
     memory_window=config.memory_window,
     enable_thinking=config.ollama_enable_thinking
 )
+
+# 初始化VAD处理器
+vad_processor = None
+if config.vad_enabled and VAD_AVAILABLE and VADProcessor:
+    try:
+        vad_config = get_vad_config()
+        vad_processor = VADProcessor(
+            threshold=vad_config["threshold"],
+            min_speech_duration_ms=vad_config["min_speech_duration_ms"],
+            max_speech_duration_s=vad_config["max_speech_duration_s"],
+            min_silence_duration_ms=vad_config["min_silence_duration_ms"],
+            window_size_ms=vad_config["window_size_ms"],
+            speech_pad_ms=vad_config["speech_pad_ms"],
+            sample_rate=vad_config["sample_rate"]
+        )
+        logger.info("VAD处理器初始化成功")
+    except Exception as e:
+        logger.error(f"VAD处理器初始化失败: {e}")
+        vad_processor = None
+elif not config.vad_enabled:
+    logger.info("VAD功能已禁用")
+else:
+    logger.warning("VAD依赖不可用，VAD功能将不可用")
 tts_processor = None
 if config.tts_enabled and TTS_AVAILABLE and TTSProcessor:
     try:
@@ -144,7 +176,13 @@ async def read_root():
             <div>
                 <button id="startBtn">开始录音</button>
                 <button id="stopBtn" disabled>停止录音</button>
+                <button id="vadBtn" style="background-color: #28a745; color: white;">启用VAD</button>
                 <button id="clearBtn">清空对话</button>
+            </div>
+            
+            <div style="margin-top: 10px; font-size: 14px; color: #666;">
+                <span id="vadStatus">VAD状态: 未启用</span>
+                <span id="recordingStatus" style="margin-left: 20px;">录音状态: 未录音</span>
             </div>
             
             <div id="output"></div>
@@ -154,11 +192,264 @@ async def read_root():
             let websocket;
             let mediaRecorder;
             let audioChunks = [];
+            let vadEnabled = false;
+            let isRecording = false;
+            let vadStream = null;
             
             const startBtn = document.getElementById('startBtn');
             const stopBtn = document.getElementById('stopBtn');
+            const vadBtn = document.getElementById('vadBtn');
             const clearBtn = document.getElementById('clearBtn');
             const output = document.getElementById('output');
+            const vadStatus = document.getElementById('vadStatus');
+            const recordingStatus = document.getElementById('recordingStatus');
+            
+            // VAD按钮事件处理
+            vadBtn.addEventListener('click', function() {
+                if (vadEnabled) {
+                    disableVAD();
+                } else {
+                    enableVAD();
+                }
+            });
+            
+            // 启用VAD
+            async function enableVAD() {
+                try {
+                    // 请求麦克风权限
+                    const stream = await navigator.mediaDevices.getUserMedia({ 
+                        audio: {
+                            sampleRate: 16000,
+                            channelCount: 1,
+                            echoCancellation: true,
+                            noiseSuppression: true
+                        } 
+                    });
+                    
+                    vadStream = stream;
+                    vadEnabled = true;
+                    vadBtn.textContent = '禁用VAD';
+                    vadBtn.style.backgroundColor = '#dc3545';
+                    vadStatus.textContent = 'VAD状态: 已启用 (监听中)';
+                    
+                    // 开始VAD监听
+                    startVADListening();
+                    
+                    addMessage('系统', 'VAD已启用，请开始说话', 'ai-message');
+                    
+                } catch (error) {
+                    console.error('启用VAD失败:', error);
+                    addMessage('错误', '启用VAD失败: ' + error.message, 'user-message');
+                }
+            }
+            
+            // 禁用VAD
+            function disableVAD() {
+                if (vadStream) {
+                    vadStream.getTracks().forEach(track => track.stop());
+                    vadStream = null;
+                }
+                
+                vadEnabled = false;
+                vadBtn.textContent = '启用VAD';
+                vadBtn.style.backgroundColor = '#28a745';
+                vadStatus.textContent = 'VAD状态: 未启用';
+                
+                // 停止录音
+                if (isRecording) {
+                    stopRecording();
+                }
+                
+                addMessage('系统', 'VAD已禁用', 'ai-message');
+            }
+            
+            // 开始VAD监听
+            function startVADListening() {
+                if (!vadStream) return;
+                
+                const audioContext = new AudioContext();
+                const source = audioContext.createMediaStreamSource(vadStream);
+                const processor = audioContext.createScriptProcessor(4096, 1, 1);
+                
+                processor.onaudioprocess = function(e) {
+                    if (!vadEnabled) return;
+                    
+                    const inputData = e.inputBuffer.getChannelData(0);
+                    
+                    // 检测音频能量
+                    const energy = calculateAudioEnergy(inputData);
+                    
+                    // 防抖动的VAD检测
+                    if (energy > 0.006) {  // 进一步降低阈值，提高灵敏度
+                        // 清除停止录音的延迟
+                        if (window.vadStopTimeout) {
+                            clearTimeout(window.vadStopTimeout);
+                            window.vadStopTimeout = null;
+                        }
+                        
+                        if (!isRecording) {
+                            // 延迟开始录音，避免误触发
+                            if (!window.vadStartTimeout) {
+                                window.vadStartTimeout = setTimeout(() => {
+                                    startVADRecording();
+                                    window.vadStartTimeout = null;
+                                }, 200); // 200ms延迟确认
+                            }
+                        }
+                    } else {
+                        // 清除开始录音的延迟
+                        if (window.vadStartTimeout) {
+                            clearTimeout(window.vadStartTimeout);
+                            window.vadStartTimeout = null;
+                        }
+                        
+                        // 静音检测，延迟停止录音
+                        if (isRecording && vadEnabled) {
+                            if (!window.vadStopTimeout) {
+                                window.vadStopTimeout = setTimeout(() => {
+                                    if (isRecording && vadEnabled) {
+                                        stopRecording();
+                                    }
+                                    window.vadStopTimeout = null;
+                                }, 4000);  // 4秒静音后停止
+                            }
+                        }
+                    }
+                };
+                
+                source.connect(processor);
+                processor.connect(audioContext.destination);
+            }
+            
+            // VAD模式下的录音开始函数
+            async function startVADRecording() {
+                try {
+                    if (isRecording) {
+                        return; // 已经在录音中
+                    }
+                    
+                    addMessage('系统', '检测到语音，开始录音...', 'ai-message');
+                    
+                    const stream = await navigator.mediaDevices.getUserMedia({ 
+                        audio: {
+                            echoCancellation: true,
+                            noiseSuppression: true,
+                            sampleRate: 16000
+                        }
+                    });
+                    
+                    // 检查支持的MIME类型
+                    let mimeType = 'audio/webm';
+                    if (MediaRecorder.isTypeSupported('audio/webm;codecs=opus')) {
+                        mimeType = 'audio/webm;codecs=opus';
+                    } else if (MediaRecorder.isTypeSupported('audio/webm')) {
+                        mimeType = 'audio/webm';
+                    } else if (MediaRecorder.isTypeSupported('audio/mp4')) {
+                        mimeType = 'audio/mp4';
+                    }
+                    
+                    mediaRecorder = new MediaRecorder(stream, { mimeType: mimeType });
+                    audioChunks = [];
+                    
+                    // 记录录音开始时间
+                    const recordingStartTime = Date.now();
+                    
+                    mediaRecorder.ondataavailable = event => {
+                        if (event.data.size > 0) {
+                            audioChunks.push(event.data);
+                        }
+                    };
+                    
+                    mediaRecorder.onstop = async () => {
+                        try {
+                            // 检查录音时长
+                            const recordingDuration = Date.now() - recordingStartTime;
+                            const minDuration = 800; // 最小录音时长0.8秒
+                            
+                            if (recordingDuration < minDuration) {
+                                console.log(`录音时长过短: ${recordingDuration}ms，跳过处理`);
+                                isRecording = false;
+                                recordingStatus.textContent = '录音状态: 未录音';
+                                return;
+                            }
+                            
+                            const audioBlob = new Blob(audioChunks, { type: mimeType });
+                            const arrayBuffer = await audioBlob.arrayBuffer();
+                            
+                            // 检查音频大小
+                            const audioSizeMB = (arrayBuffer.byteLength / (1024 * 1024)).toFixed(2);
+                            console.log(`VAD录音大小: ${audioSizeMB}MB，时长: ${recordingDuration}ms`);
+                            
+                            // 如果音频太小，跳过处理
+                            if (arrayBuffer.byteLength < 1000) { // 小于1KB
+                                console.log('音频数据太小，跳过处理');
+                                isRecording = false;
+                                recordingStatus.textContent = '录音状态: 未录音';
+                                return;
+                            }
+                            
+                            // 安全地将ArrayBuffer转换为Base64，避免栈溢出
+                            function arrayBufferToBase64(buffer) {
+                                const bytes = new Uint8Array(buffer);
+                                let binary = '';
+                                const chunkSize = 0x8000; // 32KB 块大小
+                                
+                                for (let i = 0; i < bytes.length; i += chunkSize) {
+                                    const chunk = bytes.subarray(i, Math.min(i + chunkSize, bytes.length));
+                                    binary += String.fromCharCode.apply(null, chunk);
+                                }
+                                
+                                return btoa(binary);
+                            }
+                            
+                            const base64Audio = arrayBufferToBase64(arrayBuffer);
+                            
+                            if (websocket.readyState === WebSocket.OPEN) {
+                                websocket.send(JSON.stringify({
+                                    type: 'audio',
+                                    data: base64Audio,
+                                    mimeType: mimeType
+                                }));
+                            } else {
+                                addMessage('系统', 'WebSocket连接已断开，请刷新页面重试', 'user-message');
+                            }
+                        } catch (error) {
+                            console.error('VAD音频处理错误:', error);
+                            addMessage('系统', 'VAD音频处理失败: ' + error.message, 'user-message');
+                        } finally {
+                            isRecording = false;
+                            recordingStatus.textContent = '录音状态: 未录音';
+                        }
+                    };
+                    
+                    mediaRecorder.onerror = (event) => {
+                        addMessage('系统', 'VAD录音过程中出现错误: ' + event.error, 'user-message');
+                        isRecording = false;
+                        recordingStatus.textContent = '录音状态: 未录音';
+                    };
+                    
+                    mediaRecorder.start(100); // 每100ms收集一次数据，提高响应速度
+                    isRecording = true;
+                    recordingStatus.textContent = '录音状态: VAD录音中';
+                    
+                    addMessage('系统', 'VAD录音已开始...', 'ai-message');
+                    
+                } catch (error) {
+                    console.error('VAD录音错误:', error);
+                    addMessage('系统', 'VAD录音失败: ' + error.message, 'user-message');
+                    isRecording = false;
+                    recordingStatus.textContent = '录音状态: 未录音';
+                }
+            }
+            
+            // 计算音频能量
+            function calculateAudioEnergy(audioData) {
+                let sum = 0;
+                for (let i = 0; i < audioData.length; i++) {
+                    sum += audioData[i] * audioData[i];
+                }
+                return Math.sqrt(sum / audioData.length);
+            }
             
             // 连接WebSocket
             function connectWebSocket() {
@@ -185,6 +476,8 @@ async def read_root():
                         addMessage('状态', data.content, 'ai-message');
                     } else if (data.type === 'error') {
                         addMessage('错误', data.content, 'user-message');
+                        // 错误消息不触发重新录音，避免循环
+                        console.log('收到错误消息，不重新开始录音');
                     } else if (data.type === 'tts_audio') {
                         // 播放TTS音频并获取音频ID
                         const audioId = playTTSAudio(data.content, data.sample_rate);
@@ -436,10 +729,20 @@ async def read_root():
             
             // 开始录音
             startBtn.addEventListener('click', async () => {
+                if (vadEnabled) {
+                    addMessage('系统', 'VAD已启用，请使用VAD模式', 'ai-message');
+                    return;
+                }
+                
                 if (!checkBrowserSupport()) {
                     return;
                 }
                 
+                await startManualRecording();
+            });
+            
+            // 手动开始录音
+            async function startManualRecording() {
                 try {
                     addMessage('系统', '正在请求麦克风权限...', 'ai-message');
                     
@@ -447,7 +750,7 @@ async def read_root():
                         audio: {
                             echoCancellation: true,
                             noiseSuppression: true,
-                            sampleRate: 44100
+                            sampleRate: 16000
                         }
                     });
                     
@@ -569,10 +872,15 @@ async def read_root():
                     
                     addMessage('系统', errorMessage, 'user-message');
                 }
-            });
+            }
             
             // 停止录音
             stopBtn.addEventListener('click', () => {
+                stopRecording();
+            });
+            
+            // 停止录音函数
+            function stopRecording() {
                 if (mediaRecorder && mediaRecorder.state !== 'inactive') {
                     mediaRecorder.stop();
                     
@@ -589,11 +897,17 @@ async def read_root():
                         });
                     }
                     
-                    startBtn.disabled = false;
-                    stopBtn.disabled = true;
+                    isRecording = false;
+                    
+                    // 更新UI状态
+                    if (!vadEnabled) {
+                        startBtn.disabled = false;
+                        stopBtn.disabled = true;
+                    }
+                    recordingStatus.textContent = '录音状态: 未录音';
                     addMessage('系统', '录音已停止，正在处理...', 'ai-message');
                 }
-            });
+            }
             
             // 清空对话
             clearBtn.addEventListener('click', () => {
@@ -658,9 +972,19 @@ async def handle_audio_message(websocket: WebSocket, message: Dict):
         # 解码音频数据
         audio_data = message.get("data")
         if not audio_data:
+            logger.warning("收到空的音频数据")
             await websocket.send_text(json.dumps({
                 "type": "error",
-                "content": "音频数据为空"
+                "content": "音频数据为空，请重新录音"
+            }))
+            return
+        
+        # 检查音频数据是否太短（Base64编码后的大小）
+        if len(audio_data) < 100:  # Base64编码的音频数据至少应该有100个字符
+            logger.warning(f"音频数据太短: {len(audio_data)} 字符")
+            await websocket.send_text(json.dumps({
+                "type": "error",
+                "content": "音频数据太短，请录制更长的音频"
             }))
             return
         
