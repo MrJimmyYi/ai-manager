@@ -718,10 +718,20 @@ async def read_root():
                                 // 这是验证结果
                                 if (data.is_match) {
                                     addMessage('声纹验证', `✅ ${data.message}`, 'ai-message');
+                                    // 验证通过时显示临时状态，然后恢复
+                                    const originalStatus = document.getElementById('voiceprintStatus').textContent;
                                     document.getElementById('voiceprintStatus').textContent = '声纹状态: 验证通过';
+                                    setTimeout(() => {
+                                        updateVoiceprintStatus();
+                                    }, 2000);
                                 } else {
                                     addMessage('声纹验证', `❌ ${data.message}`, 'user-message');
+                                    // 验证失败时显示临时状态，然后恢复
+                                    const originalStatus = document.getElementById('voiceprintStatus').textContent;
                                     document.getElementById('voiceprintStatus').textContent = '声纹状态: 验证失败';
+                                    setTimeout(() => {
+                                        updateVoiceprintStatus();
+                                    }, 2000);
                                 }
                             } else {
                                 // 这是注册结果
@@ -729,6 +739,8 @@ async def read_root():
                                 // 更新用户数量
                                 if (data.user_count !== undefined) {
                                     document.getElementById('voiceprintUserCount').textContent = `注册用户: ${data.user_count}`;
+                                    // 更新声纹状态
+                                    updateVoiceprintStatus();
                                 }
                             }
                         } else {
@@ -741,11 +753,12 @@ async def read_root():
                             const userCount = data.users ? data.users.length : 0;
                             document.getElementById('voiceprintUserCount').textContent = `注册用户: ${userCount}`;
                             
+                            // 更新声纹状态
+                            updateVoiceprintStatus();
+                            
                             if (userCount > 0) {
-                                document.getElementById('voiceprintStatus').textContent = '声纹状态: 已启用';
                                 addMessage('声纹系统', `当前有 ${userCount} 个注册用户`, 'ai-message');
                             } else {
-                                document.getElementById('voiceprintStatus').textContent = '声纹状态: 未启用';
                                 addMessage('声纹系统', '当前没有注册用户', 'ai-message');
                             }
                         } else {
@@ -1433,6 +1446,28 @@ async def read_root():
                 }
             });
             
+            // 更新声纹状态显示
+            function updateVoiceprintStatus() {
+                const checkbox = document.getElementById('enableVoiceprintVerify');
+                const statusElement = document.getElementById('voiceprintStatus');
+                const userCountElement = document.getElementById('voiceprintUserCount');
+                
+                if (checkbox.checked) {
+                    // 复选框已勾选，检查是否有注册用户
+                    const userCountText = userCountElement.textContent;
+                    const userCount = parseInt(userCountText.match(/\d+/)) || 0;
+                    
+                    if (userCount > 0) {
+                        statusElement.textContent = '声纹状态: 已启用';
+                    } else {
+                        statusElement.textContent = '声纹状态: 已启用 (无注册用户)';
+                    }
+                } else {
+                    // 复选框未勾选
+                    statusElement.textContent = '声纹状态: 未启用';
+                }
+            }
+            
             // 页面加载时初始化
             window.addEventListener('load', () => {
                 connectWebSocket();
@@ -1444,6 +1479,9 @@ async def read_root():
                     addMessage('系统', '浏览器不支持录音，请使用最新版本的Chrome、Firefox或Safari', 'user-message');
                 }
                 
+                // 添加复选框事件监听器
+                document.getElementById('enableVoiceprintVerify').addEventListener('change', updateVoiceprintStatus);
+                
                 // 延迟获取声纹状态，等待WebSocket连接建立
                 setTimeout(() => {
                     if (websocket && websocket.readyState === WebSocket.OPEN) {
@@ -1451,6 +1489,9 @@ async def read_root():
                         websocket.send(JSON.stringify(message));
                     }
                 }, 1000);
+                
+                // 初始化声纹状态
+                updateVoiceprintStatus();
             });
         </script>
     </body>
@@ -1542,6 +1583,8 @@ async def handle_audio_message(websocket: WebSocket, message: Dict):
         voiceprint_verify_enabled = message.get("voiceprintVerify", True)
         
         # 如果启用了声纹验证且有注册的声纹，则进行声纹验证
+        current_user = None  # 存储当前用户信息
+        
         if voiceprint_verify_enabled and voiceprint_processor and voiceprint_processor.voiceprint_db:
             logger.info("前端启用了声纹验证，检测到已注册的声纹，开始声纹验证...")
             await websocket.send_text(json.dumps({
@@ -1567,10 +1610,15 @@ async def handle_audio_message(websocket: WebSocket, message: Dict):
                     }))
                     return
                 
-                logger.info(f"声纹验证通过，用户: {verify_result['best_match']}, 相似度: {verify_result['similarity']:.3f}")
+                # 获取用户信息
+                current_user = verify_result['best_match']
+                user_info = voiceprint_processor.voiceprint_db.get(current_user, {})
+                user_description = user_info.get('description', current_user)
+                
+                logger.info(f"声纹验证通过，用户: {current_user} ({user_description}), 相似度: {verify_result['similarity']:.3f}")
                 await websocket.send_text(json.dumps({
                     "type": "status",
-                    "content": f"声纹验证通过，用户: {verify_result['best_match']}"
+                    "content": f"声纹验证通过，用户: {user_description}"
                 }))
                 
             except Exception as e:
@@ -1627,7 +1675,14 @@ async def handle_audio_message(websocket: WebSocket, message: Dict):
                 "content": "正在生成AI回复..."
             }))
             
-            ai_response = await llm_handler.process_text(transcription)
+            # 如果有用户信息，将其添加到提示中
+            if current_user:
+                user_info = voiceprint_processor.voiceprint_db.get(current_user, {})
+                user_description = user_info.get('description', current_user)
+                logger.info(f"LLM处理时包含用户信息: {user_description}")
+                ai_response = await llm_handler.process_text_with_user(transcription, user_description)
+            else:
+                ai_response = await llm_handler.process_text(transcription)
             
             # 发送AI回复
             await websocket.send_text(json.dumps({

@@ -165,6 +165,44 @@ class LLMHandler:
             logger.error(f"处理文本时出错: {e}")
             return "抱歉，处理您的请求时发生了错误。"
     
+    async def process_text_with_user(self, text: str, user_name: str) -> Optional[str]:
+        """
+        处理文本输入，获取AI回复（包含用户信息）
+        
+        Args:
+            text: 输入文本
+            user_name: 用户名称
+            
+        Returns:
+            AI回复文本
+        """
+        try:
+            if not text or not text.strip():
+                return "抱歉，我没有收到您的消息。"
+            
+            logger.info(f"开始处理文本（用户: {user_name}）: {text[:50]}...")
+            
+            # 在线程池中运行LLM推理
+            loop = asyncio.get_event_loop()
+            
+            # 使用对话链处理文本（包含用户信息）
+            response = await loop.run_in_executor(
+                None,
+                self._process_text_with_user_sync,
+                text,
+                user_name
+            )
+            
+            if response:
+                logger.info(f"LLM处理完成（用户: {user_name}）: {response[:50]}...")
+                return response
+            else:
+                return "抱歉，我现在无法处理您的请求。"
+                
+        except Exception as e:
+            logger.error(f"处理文本时出错（用户: {user_name}）: {e}")
+            return "抱歉，处理您的请求时发生了错误。"
+    
     def _process_text_sync(self, text: str) -> Optional[str]:
         """
         同步处理文本
@@ -191,6 +229,64 @@ class LLMHandler:
             
         except Exception as e:
             logger.error(f"同步处理文本时出错: {e}")
+            return None
+    
+    def _process_text_with_user_sync(self, text: str, user_name: str) -> Optional[str]:
+        """
+        同步处理文本（包含用户信息）
+        
+        Args:
+            text: 输入文本
+            user_name: 用户名称
+            
+        Returns:
+            AI回复文本
+        """
+        try:
+            # 创建包含用户信息的提示模板
+            system_prompt_with_user = f"""你是一个智能语音助手，名叫Jarvis。你的特点是：
+1. 友好、有帮助、富有同理心
+2. 能够理解用户的语音输入，并给出准确、有用的回答
+3. 回答要简洁明了，避免过于冗长
+4. 如果不确定答案，要诚实地说明
+5. 保持对话的连贯性和上下文感知
+
+当前用户信息：
+- 用户名称：{user_name}
+- 这是通过声纹识别确认的用户身份
+
+重要提示：
+- 请直接回答用户的问题，不要使用任何思考标记（如<think>、<thinking>等）
+- 在回复中可以使用用户的名字，让对话更个性化
+- 记住这个用户的身份，在后续对话中保持一致性
+
+请根据用户的语音输入，给出恰当的回复。"""
+            
+            # 创建临时提示模板
+            temp_prompt = ChatPromptTemplate.from_messages([
+                ("system", system_prompt_with_user),
+                MessagesPlaceholder(variable_name="history"),
+                ("human", "{input}")
+            ])
+            
+            # 创建临时链
+            temp_chain = temp_prompt | self.llm
+            
+            # 使用临时链生成回复
+            response = temp_chain.invoke({
+                "history": self.history.messages,
+                "input": text
+            })
+            
+            if response:
+                # 过滤掉thinking标记
+                cleaned_response = self._remove_thinking_tags(response.strip())
+                return cleaned_response
+            else:
+                return None
+            
+        except Exception as e:
+            logger.error(f"同步处理文本时出错（用户: {user_name}）: {e}")
             return None
     
     def _remove_thinking_tags(self, text: str) -> str:
