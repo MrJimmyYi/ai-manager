@@ -195,6 +195,7 @@ async def read_root():
             let vadEnabled = false;
             let isRecording = false;
             let vadStream = null;
+            let isAiResponding = false; // 新增：跟踪AI是否正在回复
             
             const startBtn = document.getElementById('startBtn');
             const stopBtn = document.getElementById('stopBtn');
@@ -272,7 +273,7 @@ async def read_root():
                 const processor = audioContext.createScriptProcessor(4096, 1, 1);
                 
                 processor.onaudioprocess = function(e) {
-                    if (!vadEnabled) return;
+                    if (!vadEnabled || isAiResponding) return; // 在AI回复期间禁用VAD
                     
                     const inputData = e.inputBuffer.getChannelData(0);
                     
@@ -470,14 +471,25 @@ async def read_root():
                     if (data.type === 'transcription') {
                         addMessage('转录', data.content, 'transcription');
                     } else if (data.type === 'ai_response') {
+                        // AI回复状态已经在状态消息中设置，这里只需要存储消息
                         // 存储AI回复的消息元素，以便后续添加音频按钮
                         window.lastAiMessage = addMessage('AI助手', data.content, 'ai-message');
                     } else if (data.type === 'status') {
                         addMessage('状态', data.content, 'ai-message');
+                        
+                        // 如果状态消息包含"正在生成AI回复"或"正在处理"，立即禁用VAD
+                        if (data.content.includes('正在生成AI回复') || data.content.includes('正在处理')) {
+                            isAiResponding = true;
+                            addMessage('系统', 'AI正在处理，VAD已暂停', 'ai-message');
+                        }
                     } else if (data.type === 'error') {
                         addMessage('错误', data.content, 'user-message');
                         // 错误消息不触发重新录音，避免循环
                         console.log('收到错误消息，不重新开始录音');
+                        
+                        // 错误时也重置AI回复状态
+                        isAiResponding = false;
+                        addMessage('系统', 'VAD已恢复监听', 'ai-message');
                     } else if (data.type === 'tts_audio') {
                         // 播放TTS音频并获取音频ID
                         const audioId = playTTSAudio(data.content, data.sample_rate);
@@ -637,12 +649,20 @@ async def read_root():
                     audio.onended = function() {
                         audioStorage[audioId].isPlaying = false;
                         addMessage('系统', '语音播放完成', 'ai-message');
+                        
+                        // 音频播放完成后，重新启用VAD
+                        isAiResponding = false;
+                        addMessage('系统', 'VAD已恢复监听', 'ai-message');
                     };
                     
                     audio.onerror = function(e) {
                         console.error('音频播放错误:', e);
                         audioStorage[audioId].isPlaying = false;
                         addMessage('系统', '语音播放失败', 'user-message');
+                        
+                        // 音频播放错误时也重置AI回复状态
+                        isAiResponding = false;
+                        addMessage('系统', 'VAD已恢复监听', 'ai-message');
                     };
                     
                     // 自动播放音频
