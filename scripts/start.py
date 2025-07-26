@@ -149,6 +149,8 @@ def start_application():
     print("正在启动MyVoice应用...")
     try:
         # 直接运行主模块
+        import sys
+        sys.path.insert(0, '.')
         from main import main
         main()
     except ImportError as e:

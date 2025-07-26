@@ -86,7 +86,7 @@ from voiceprint_processor import SpeechBrainVoiceprintProcessor
 processor = SpeechBrainVoiceprintProcessor(
     threshold=0.7,  # 验证阈值
     sample_rate=16000,  # 采样率
-    db_path="voiceprint_db.json"  # 数据库路径
+    db_path="data/voiceprint_db.json"  # 数据库路径
 )
 
 # 注册用户声纹

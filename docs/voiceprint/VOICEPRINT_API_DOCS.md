@@ -26,7 +26,7 @@ GET /api/voiceprint/info
     "sample_rate": 16000,
     "model_name": "speechbrain/spkrec-ecapa-voxceleb",
     "user_count": 1,
-    "db_path": "voiceprint_db.json",
+    "db_path": "data/voiceprint_db.json",
     "framework": "SpeechBrain"
   },
   "users": [

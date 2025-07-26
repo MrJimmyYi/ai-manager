@@ -27,7 +27,7 @@ class ImprovedVoiceprintProcessor:
     def __init__(self, 
                  threshold: float = 0.6,  # 降低默认阈值
                  sample_rate: int = 16000,
-                 db_path: str = "voiceprint_db.json",
+                 db_path: str = "data/voiceprint_db.json",
                  model_name: str = "speechbrain/spkrec-ecapa-voxceleb",
                  min_audio_duration: float = 2.0,  # 最小音频时长
                  max_audio_duration: float = 30.0,  # 最大音频时长
@@ -72,7 +72,7 @@ class ImprovedVoiceprintProcessor:
             # 使用预训练的声纹识别模型
             self.model = EncoderClassifier.from_hparams(
                 source=self.model_name,
-                savedir="pretrained_models/spkrec-ecapa-voxceleb"
+                savedir="models/voiceprint/spkrec-ecapa-voxceleb"
             )
             
             # 设置为评估模式

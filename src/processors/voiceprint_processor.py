@@ -26,7 +26,7 @@ class SpeechBrainVoiceprintProcessor:
     def __init__(self, 
                  threshold: float = 0.6,
                  sample_rate: int = 16000,
-                 db_path: str = "voiceprint_db.json",
+                 db_path: str = "data/voiceprint_db.json",
                  model_name: str = "speechbrain/spkrec-ecapa-voxceleb"):
         """
         初始化SpeechBrain声纹处理器
@@ -59,7 +59,7 @@ class SpeechBrainVoiceprintProcessor:
             # 使用预训练的声纹识别模型
             self.model = EncoderClassifier.from_hparams(
                 source=self.model_name,
-                savedir="pretrained_models/spkrec-ecapa-voxceleb"
+                savedir="models/voiceprint/spkrec-ecapa-voxceleb"
             )
             
             # 设置为评估模式
