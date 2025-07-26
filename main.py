@@ -7,7 +7,7 @@ MyVoice 主应用服务器
 import asyncio
 import logging
 import uvicorn
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Form
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 import json
@@ -478,7 +478,7 @@ async def read_root():
                             const minDuration = 800; // 最小录音时长0.8秒
                             
                             if (recordingDuration < minDuration) {
-                                console.log(`录音时长过短: ${recordingDuration}ms，跳过处理`);
+                                console.log('录音时长过短: ' + recordingDuration + 'ms，跳过处理');
                                 isRecording = false;
                                 recordingStatus.textContent = '录音状态: 未录音';
                                 return;
@@ -501,7 +501,7 @@ async def read_root():
                             
                             // 检查音频大小
                             const audioSizeMB = (arrayBuffer.byteLength / (1024 * 1024)).toFixed(2);
-                            console.log(`VAD录音大小: ${audioSizeMB}MB，时长: ${recordingDuration}ms，格式: WAV`);
+                            console.log('VAD录音大小: ' + audioSizeMB + 'MB，时长: ' + recordingDuration + 'ms，格式: WAV');
                             
                             // 如果音频太小，跳过处理
                             if (arrayBuffer.byteLength < 1000) { // 小于1KB
@@ -667,7 +667,7 @@ async def read_root():
             // 连接WebSocket
             function connectWebSocket() {
                 const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-                const wsUrl = `${protocol}//${window.location.host}/ws`;
+                const wsUrl = protocol + '//' + window.location.host + '/ws';
                 
                 websocket = new WebSocket(wsUrl);
                 
@@ -717,7 +717,7 @@ async def read_root():
                             if (data.is_match !== undefined) {
                                 // 这是验证结果
                                 if (data.is_match) {
-                                    addMessage('声纹验证', `✅ ${data.message}`, 'ai-message');
+                                    addMessage('声纹验证', '✅ ' + data.message, 'ai-message');
                                     // 验证通过时显示临时状态，然后恢复
                                     const originalStatus = document.getElementById('voiceprintStatus').textContent;
                                     document.getElementById('voiceprintStatus').textContent = '声纹状态: 验证通过';
@@ -725,7 +725,7 @@ async def read_root():
                                         updateVoiceprintStatus();
                                     }, 2000);
                                 } else {
-                                    addMessage('声纹验证', `❌ ${data.message}`, 'user-message');
+                                    addMessage('声纹验证', '❌ ' + data.message, 'user-message');
                                     // 验证失败时显示临时状态，然后恢复
                                     const originalStatus = document.getElementById('voiceprintStatus').textContent;
                                     document.getElementById('voiceprintStatus').textContent = '声纹状态: 验证失败';
@@ -735,10 +735,10 @@ async def read_root():
                                 }
                             } else {
                                 // 这是注册结果
-                                addMessage('声纹注册', `✅ ${data.message}`, 'ai-message');
+                                addMessage('声纹注册', '✅ ' + data.message, 'ai-message');
                                 // 更新用户数量
                                 if (data.user_count !== undefined) {
-                                    document.getElementById('voiceprintUserCount').textContent = `注册用户: ${data.user_count}`;
+                                    document.getElementById('voiceprintUserCount').textContent = '注册用户: ' + data.user_count;
                                     // 更新声纹状态
                                     updateVoiceprintStatus();
                                 }
@@ -751,13 +751,13 @@ async def read_root():
                         console.log('收到声纹用户列表:', data);
                         if (data.success) {
                             const userCount = data.users ? data.users.length : 0;
-                            document.getElementById('voiceprintUserCount').textContent = `注册用户: ${userCount}`;
+                            document.getElementById('voiceprintUserCount').textContent = '注册用户: ' + userCount;
                             
                             // 更新声纹状态
                             updateVoiceprintStatus();
                             
                             if (userCount > 0) {
-                                addMessage('声纹系统', `当前有 ${userCount} 个注册用户`, 'ai-message');
+                                addMessage('声纹系统', '当前有 ' + userCount + ' 个注册用户', 'ai-message');
                             } else {
                                 addMessage('声纹系统', '当前没有注册用户', 'ai-message');
                             }
@@ -768,12 +768,12 @@ async def read_root():
                         // 处理声纹用户列表
                         if (data.success) {
                             const userCount = data.users.length;
-                            document.getElementById('voiceprintUserCount').textContent = `注册用户: ${userCount}`;
+                            document.getElementById('voiceprintUserCount').textContent = '注册用户: ' + userCount;
                             
                             if (userCount > 0) {
-                                let userList = '注册用户列表:';
+                                let userList = '注册用户列表:\\n';
                                 data.users.forEach(user => {
-                                    userList += `\n- ${user.user_id} (${user.description || '无描述'})`;
+                                    userList += '- ' + user.user_id + ' (' + (user.description || '无描述') + ')\\n';
                                 });
                                 addMessage('声纹管理', userList, 'ai-message');
                             } else {
@@ -800,11 +800,11 @@ async def read_root():
             // 添加消息到输出区域
             function addMessage(sender, content, className, audioId = null) {
                 const messageDiv = document.createElement('div');
-                messageDiv.className = `message ${className}`;
+                messageDiv.className = 'message ' + className;
                 
                 // 创建消息内容
                 const messageContent = document.createElement('div');
-                messageContent.innerHTML = `<strong>${sender}:</strong> ${content}`;
+                messageContent.innerHTML = '<strong>' + sender + ':</strong> ' + content;
                 messageDiv.appendChild(messageContent);
                 
                 // 如果是AI回复且有音频ID，添加音频播放按钮
@@ -1106,10 +1106,10 @@ async def read_root():
                             
                             // 检查音频大小，给用户提示
                             const audioSizeMB = (arrayBuffer.byteLength / (1024 * 1024)).toFixed(2);
-                            console.log(`音频大小: ${audioSizeMB}MB`);
+                            console.log('音频大小: ' + audioSizeMB + 'MB');
                             
                             if (audioSizeMB > 10) {
-                                addMessage('系统', `音频较大(${audioSizeMB}MB)，处理可能需要更长时间...`, 'ai-message');
+                                addMessage('系统', '音频较大(' + audioSizeMB + 'MB)，处理可能需要更长时间...', 'ai-message');
                             }
                             
                             if (websocket.readyState === WebSocket.OPEN) {
@@ -1142,7 +1142,7 @@ async def read_root():
                         const elapsed = Math.floor((Date.now() - recordingStartTime) / 1000);
                         const minutes = Math.floor(elapsed / 60);
                         const seconds = elapsed % 60;
-                        stopBtn.textContent = `停止录音 (${minutes}:${seconds.toString().padStart(2, '0')})`;
+                                                    stopBtn.textContent = '停止录音 (' + minutes + ':' + seconds.toString().padStart(2, '0') + ')';
                         
                         // 提醒用户不要录制过长的音频
                         if (elapsed === 60) {
@@ -1329,49 +1329,115 @@ async def read_root():
                 // 修改模态框标题和按钮
                 document.getElementById('modalTitle').textContent = '声纹验证';
                 document.getElementById('confirmVoiceprintBtn').textContent = '开始验证';
-                document.getElementById('confirmVoiceprintBtn').onclick = () => {
+                document.getElementById('confirmVoiceprintBtn').onclick = async () => {
                     if (!voiceprintAudioData) {
                         alert('请先录制声纹音频');
                         return;
                     }
                     
-                    const message = {
-                        type: 'voiceprint_verify',
-                        audio_data: voiceprintAudioData
-                    };
+                    try {
+                        const response = await fetch('/api/voiceprint/verify', {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/x-www-form-urlencoded',
+                            },
+                            body: new URLSearchParams({
+                                audio_data: voiceprintAudioData
+                            })
+                        });
+                        
+                        const data = await response.json();
+                        
+                        if (data.success) {
+                            if (data.is_match) {
+                                addMessage('系统', '声纹验证通过！相似度: ' + data.similarity + ', 最佳匹配: ' + data.best_match, 'ai-message');
+                                                          } else {
+                                  addMessage('系统', '声纹验证失败！相似度: ' + data.similarity + ', 阈值: ' + data.threshold, 'ai-message');
+                            }
+                                                  } else {
+                              addMessage('系统', '声纹验证失败: ' + data.message, 'ai-message');
+                        }
+                                          } catch (error) {
+                          addMessage('系统', '声纹验证请求失败: ' + error.message, 'ai-message');
+                    }
                     
-                    websocket.send(JSON.stringify(message));
                     hideVoiceprintModal();
-                    addMessage('系统', '正在验证声纹...', 'ai-message');
                 };
             });
             
             // 用户列表
-            document.getElementById('voiceprintListBtn').addEventListener('click', () => {
-                const message = { type: 'voiceprint_list' };
-                websocket.send(JSON.stringify(message));
+            document.getElementById('voiceprintListBtn').addEventListener('click', async () => {
+                try {
+                    const response = await fetch('/api/voiceprint/users');
+                    const data = await response.json();
+                    
+                    if (data.success) {
+                        let userList = '用户列表:\\n';
+                        if (data.users && data.users.length > 0) {
+                            data.users.forEach(user => {
+                                userList += '- ' + user.user_id + ' (' + (user.description || '无描述') + ') - ' + user.created_at + '\\n';
+                            });
+                        } else {
+                            userList = '暂无注册用户';
+                        }
+                        addMessage('系统', userList, 'ai-message');
+                        
+                        // 更新用户数量显示
+                        document.getElementById('voiceprintUserCount').textContent = '用户数量: ' + data.user_count;
+                    } else {
+                        addMessage('系统', '获取用户列表失败: ' + data.message, 'ai-message');
+                    }
+                } catch (error) {
+                    addMessage('系统', '获取用户列表请求失败: ' + error.message, 'ai-message');
+                }
             });
             
             // 删除用户
-            document.getElementById('voiceprintDeleteBtn').addEventListener('click', () => {
+            document.getElementById('voiceprintDeleteBtn').addEventListener('click', async () => {
                 const userId = prompt('请输入要删除的用户ID:');
                 if (userId) {
-                    const message = {
-                        type: 'voiceprint_delete',
-                        user_id: userId
-                    };
-                    websocket.send(JSON.stringify(message));
+                    try {
+                        const response = await fetch('/api/voiceprint/users/' + userId, {
+                            method: 'DELETE'
+                        });
+                        const data = await response.json();
+                        
+                        if (data.success) {
+                            addMessage('系统', '用户 ' + userId + ' 删除成功', 'ai-message');
+                            // 更新用户数量显示
+                            document.getElementById('voiceprintUserCount').textContent = '用户数量: ' + data.user_count;
+                        } else {
+                            addMessage('系统', '删除用户失败: ' + data.message, 'ai-message');
+                        }
+                    } catch (error) {
+                        addMessage('系统', '删除用户请求失败: ' + error.message, 'ai-message');
+                    }
                 }
             });
             
             // 设置阈值
-            document.getElementById('setThresholdBtn').addEventListener('click', () => {
+            document.getElementById('setThresholdBtn').addEventListener('click', async () => {
                 const threshold = parseFloat(document.getElementById('voiceprintThreshold').value);
-                const message = {
-                    type: 'voiceprint_threshold',
-                    threshold: threshold
-                };
-                websocket.send(JSON.stringify(message));
+                try {
+                    const response = await fetch('/api/voiceprint/threshold', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/x-www-form-urlencoded',
+                        },
+                        body: new URLSearchParams({
+                            threshold: threshold
+                        })
+                    });
+                    const data = await response.json();
+                    
+                    if (data.success) {
+                        addMessage('系统', '阈值设置成功: ' + data.threshold, 'ai-message');
+                    } else {
+                        addMessage('系统', '阈值设置失败: ' + data.message, 'ai-message');
+                    }
+                } catch (error) {
+                    addMessage('系统', '阈值设置请求失败: ' + error.message, 'ai-message');
+                }
             });
             
             // 阈值滑块
@@ -1392,24 +1458,12 @@ async def read_root():
             document.getElementById('cancelVoiceprintBtn').addEventListener('click', hideVoiceprintModal);
             
             // 确认声纹操作
-            document.getElementById('confirmVoiceprintBtn').addEventListener('click', () => {
+            document.getElementById('confirmVoiceprintBtn').addEventListener('click', async () => {
                 const modalTitle = document.getElementById('modalTitle').textContent;
                 
                 if (modalTitle === '声纹验证') {
-                    // 验证模式
-                    if (!voiceprintAudioData) {
-                        alert('请先录制声纹音频');
-                        return;
-                    }
-                    
-                    const message = {
-                        type: 'voiceprint_verify',
-                        audio_data: voiceprintAudioData
-                    };
-                    
-                    websocket.send(JSON.stringify(message));
-                    hideVoiceprintModal();
-                    addMessage('系统', '正在验证声纹...', 'ai-message');
+                    // 验证模式 - 已在上面处理
+                    return;
                 } else {
                     // 注册模式
                     const userId = document.getElementById('userId').value.trim();
@@ -1432,17 +1486,33 @@ async def read_root():
                         return;
                     }
                     
-                    const message = {
-                        type: 'voiceprint_register',
-                        user_id: userId,
-                        audio_data: voiceprintAudioData,
-                        description: description
-                    };
+                    try {
+                        const response = await fetch('/api/voiceprint/register', {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/x-www-form-urlencoded',
+                            },
+                            body: new URLSearchParams({
+                                user_id: userId,
+                                audio_data: voiceprintAudioData,
+                                description: description
+                            })
+                        });
+                        
+                        const data = await response.json();
+                        
+                        if (data.success) {
+                            addMessage('系统', '声纹注册成功: ' + data.message, 'ai-message');
+                            // 更新用户数量显示
+                            document.getElementById('voiceprintUserCount').textContent = '用户数量: ' + data.user_count;
+                        } else {
+                            addMessage('系统', '声纹注册失败: ' + data.message, 'ai-message');
+                        }
+                    } catch (error) {
+                        addMessage('系统', '声纹注册请求失败: ' + error.message, 'ai-message');
+                    }
                     
-                    console.log('发送声纹注册请求，用户ID:', userId, '数据长度:', voiceprintAudioData.length);
-                    websocket.send(JSON.stringify(message));
                     hideVoiceprintModal();
-                    addMessage('系统', '正在注册声纹...', 'ai-message');
                 }
             });
             
@@ -1482,11 +1552,18 @@ async def read_root():
                 // 添加复选框事件监听器
                 document.getElementById('enableVoiceprintVerify').addEventListener('change', updateVoiceprintStatus);
                 
-                // 延迟获取声纹状态，等待WebSocket连接建立
-                setTimeout(() => {
-                    if (websocket && websocket.readyState === WebSocket.OPEN) {
-                        const message = { type: 'voiceprint_list' };
-                        websocket.send(JSON.stringify(message));
+                // 延迟获取声纹状态
+                setTimeout(async () => {
+                    try {
+                        const response = await fetch('/api/voiceprint/users');
+                        const data = await response.json();
+                        
+                        if (data.success) {
+                            // 更新用户数量显示
+                            document.getElementById('voiceprintUserCount').textContent = '用户数量: ' + data.user_count;
+                        }
+                    } catch (error) {
+                        console.error('获取声纹用户列表失败:', error);
                     }
                 }, 1000);
                 
@@ -1512,21 +1589,6 @@ async def websocket_endpoint(websocket: WebSocket):
             if message.get("type") == "audio":
                 # 处理音频数据
                 await handle_audio_message(websocket, message)
-            elif message.get("type") == "voiceprint_register":
-                # 处理声纹注册
-                await handle_voiceprint_register(websocket, message)
-            elif message.get("type") == "voiceprint_verify":
-                # 处理声纹验证
-                await handle_voiceprint_verify(websocket, message)
-            elif message.get("type") == "voiceprint_list":
-                # 处理声纹用户列表
-                await handle_voiceprint_list(websocket)
-            elif message.get("type") == "voiceprint_delete":
-                # 处理声纹删除
-                await handle_voiceprint_delete(websocket, message)
-            elif message.get("type") == "voiceprint_threshold":
-                # 处理声纹阈值设置
-                await handle_voiceprint_threshold(websocket, message)
 
             else:
                 logger.warning(f"收到未知消息类型: {message.get('type')}")
@@ -1737,28 +1799,73 @@ async def handle_audio_message(websocket: WebSocket, message: Dict):
             "content": f"处理音频时出错: {str(e)}"
         }))
 
-async def handle_voiceprint_register(websocket: WebSocket, message: Dict):
-    """处理声纹注册"""
+
+
+@app.get("/api/voiceprint/users")
+async def get_voiceprint_users():
+    """获取声纹用户列表 - HTTP接口"""
     try:
         if not voiceprint_processor:
-            await websocket.send_text(json.dumps({
-                "type": "voiceprint_result",
-                "success": False,
-                "message": "声纹功能不可用"
-            }))
-            return
+            return {"success": False, "message": "声纹功能不可用"}
         
-        user_id = message.get("user_id")
-        audio_data = message.get("audio_data")
-        description = message.get("description", "")
+        users = voiceprint_processor.list_users()
+        return {
+            "success": True,
+            "users": users,
+            "user_count": len(users)
+        }
+        
+    except Exception as e:
+        logger.error(f"获取声纹用户列表失败: {e}")
+        return {"success": False, "message": f"获取用户列表失败: {str(e)}"}
+
+@app.delete("/api/voiceprint/users/{user_id}")
+async def delete_voiceprint_user(user_id: str):
+    """删除声纹用户 - HTTP接口"""
+    try:
+        if not voiceprint_processor:
+            return {"success": False, "message": "声纹功能不可用"}
+        
+        result = voiceprint_processor.delete_user(user_id)
+        
+        # 如果删除成功，添加用户数量信息
+        if result.get("success"):
+            users = voiceprint_processor.list_users()
+            result["user_count"] = len(users)
+        
+        return result
+        
+    except Exception as e:
+        logger.error(f"声纹删除失败: {e}")
+        return {"success": False, "message": f"声纹删除失败: {str(e)}"}
+
+@app.post("/api/voiceprint/threshold")
+async def set_voiceprint_threshold(threshold: float = Form(...)):
+    """设置声纹验证阈值 - HTTP接口"""
+    try:
+        if not voiceprint_processor:
+            return {"success": False, "message": "声纹功能不可用"}
+        
+        result = voiceprint_processor.set_threshold(threshold)
+        return result
+        
+    except Exception as e:
+        logger.error(f"声纹阈值设置失败: {e}")
+        return {"success": False, "message": f"阈值设置失败: {str(e)}"}
+
+@app.post("/api/voiceprint/register")
+async def register_voiceprint(
+    user_id: str = Form(...),
+    description: str = Form(""),
+    audio_data: str = Form(...)
+):
+    """注册声纹 - HTTP接口"""
+    try:
+        if not voiceprint_processor:
+            return {"success": False, "message": "声纹功能不可用"}
         
         if not user_id or not audio_data:
-            await websocket.send_text(json.dumps({
-                "type": "voiceprint_result",
-                "success": False,
-                "message": "缺少必要参数：user_id 或 audio_data"
-            }))
-            return
+            return {"success": False, "message": "缺少必要参数：user_id 或 audio_data"}
         
         # 注册声纹
         result = voiceprint_processor.register_voiceprint(
@@ -1772,165 +1879,53 @@ async def handle_voiceprint_register(websocket: WebSocket, message: Dict):
             users = voiceprint_processor.list_users()
             result["user_count"] = len(users)
         
-        await websocket.send_text(json.dumps({
-            "type": "voiceprint_result",
-            **result
-        }))
+        return result
         
     except Exception as e:
         logger.error(f"声纹注册失败: {e}")
-        await websocket.send_text(json.dumps({
-            "type": "voiceprint_result",
-            "success": False,
-            "message": f"声纹注册失败: {str(e)}"
-        }))
+        return {"success": False, "message": f"声纹注册失败: {str(e)}"}
 
-
-
-async def handle_voiceprint_verify(websocket: WebSocket, message: Dict):
-    """处理声纹验证"""
+@app.post("/api/voiceprint/verify")
+async def verify_voiceprint(audio_data: str = Form(...)):
+    """验证声纹 - HTTP接口"""
     try:
         if not voiceprint_processor:
-            await websocket.send_text(json.dumps({
-                "type": "voiceprint_result",
-                "success": False,
-                "message": "声纹功能不可用"
-            }))
-            return
-        
-        audio_data = message.get("audio_data")
+            return {"success": False, "message": "声纹功能不可用"}
         
         if not audio_data:
-            await websocket.send_text(json.dumps({
-                "type": "voiceprint_result",
-                "success": False,
-                "message": "缺少音频数据"
-            }))
-            return
+            return {"success": False, "message": "缺少音频数据"}
         
         # 验证声纹
         result = voiceprint_processor.verify_voiceprint(
             audio_data=audio_data.encode('utf-8')
         )
         
-        await websocket.send_text(json.dumps({
-            "type": "voiceprint_result",
-            **result
-        }))
+        return result
         
     except Exception as e:
         logger.error(f"声纹验证失败: {e}")
-        await websocket.send_text(json.dumps({
-            "type": "voiceprint_result",
-            "success": False,
-            "message": f"声纹验证失败: {str(e)}"
-        }))
+        return {"success": False, "message": f"声纹验证失败: {str(e)}"}
 
-async def handle_voiceprint_list(websocket: WebSocket):
-    """处理声纹用户列表"""
+@app.get("/api/voiceprint/info")
+async def get_voiceprint_info():
+    """获取声纹系统信息 - HTTP接口"""
     try:
         if not voiceprint_processor:
-            await websocket.send_text(json.dumps({
-                "type": "voiceprint_list_result",
-                "success": False,
-                "message": "声纹功能不可用"
-            }))
-            return
+            return {"success": False, "message": "声纹功能不可用"}
         
+        info = voiceprint_processor.get_info()
         users = voiceprint_processor.list_users()
         
-        await websocket.send_text(json.dumps({
-            "type": "voiceprint_list_result",
+        return {
             "success": True,
-            "users": users
-        }))
+            "info": info,
+            "users": users,
+            "user_count": len(users)
+        }
         
     except Exception as e:
-        logger.error(f"获取声纹用户列表失败: {e}")
-        await websocket.send_text(json.dumps({
-            "type": "voiceprint_list_result",
-            "success": False,
-            "message": f"获取用户列表失败: {str(e)}"
-        }))
-
-async def handle_voiceprint_delete(websocket: WebSocket, message: Dict):
-    """处理声纹删除"""
-    try:
-        if not voiceprint_processor:
-            await websocket.send_text(json.dumps({
-                "type": "voiceprint_result",
-                "success": False,
-                "message": "声纹功能不可用"
-            }))
-            return
-        
-        user_id = message.get("user_id")
-        
-        if not user_id:
-            await websocket.send_text(json.dumps({
-                "type": "voiceprint_result",
-                "success": False,
-                "message": "缺少用户ID"
-            }))
-            return
-        
-        # 删除声纹
-        result = voiceprint_processor.delete_user(user_id)
-        
-        # 如果删除成功，添加用户数量信息
-        if result.get("success"):
-            users = voiceprint_processor.list_users()
-            result["user_count"] = len(users)
-        
-        await websocket.send_text(json.dumps({
-            "type": "voiceprint_result",
-            **result
-        }))
-        
-    except Exception as e:
-        logger.error(f"声纹删除失败: {e}")
-        await websocket.send_text(json.dumps({
-            "type": "voiceprint_result",
-            "success": False,
-            "message": f"声纹删除失败: {str(e)}"
-        }))
-
-async def handle_voiceprint_threshold(websocket: WebSocket, message: Dict):
-    """处理声纹阈值设置"""
-    try:
-        if not voiceprint_processor:
-            await websocket.send_text(json.dumps({
-                "type": "voiceprint_result",
-                "success": False,
-                "message": "声纹功能不可用"
-            }))
-            return
-        
-        threshold = message.get("threshold")
-        
-        if threshold is None:
-            await websocket.send_text(json.dumps({
-                "type": "voiceprint_result",
-                "success": False,
-                "message": "缺少阈值参数"
-            }))
-            return
-        
-        # 设置阈值
-        result = voiceprint_processor.set_threshold(threshold)
-        
-        await websocket.send_text(json.dumps({
-            "type": "voiceprint_result",
-            **result
-        }))
-        
-    except Exception as e:
-        logger.error(f"声纹阈值设置失败: {e}")
-        await websocket.send_text(json.dumps({
-            "type": "voiceprint_result",
-            "success": False,
-            "message": f"阈值设置失败: {str(e)}"
-        }))
+        logger.error(f"获取声纹信息失败: {e}")
+        return {"success": False, "message": f"获取声纹信息失败: {str(e)}"}
 
 @app.get("/health")
 async def health_check():
