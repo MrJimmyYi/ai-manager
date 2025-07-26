@@ -24,7 +24,7 @@ class SpeechBrainVoiceprintProcessor:
     """基于SpeechBrain的声纹识别处理器"""
     
     def __init__(self, 
-                 threshold: float = 0.7,
+                 threshold: float = 0.6,
                  sample_rate: int = 16000,
                  db_path: str = "voiceprint_db.json",
                  model_name: str = "speechbrain/spkrec-ecapa-voxceleb"):
@@ -486,7 +486,7 @@ def test_speechbrain_voiceprint():
         
         # 创建处理器
         processor = SpeechBrainVoiceprintProcessor(
-            threshold=0.7,
+            threshold=0.6,
             db_path=test_db_path
         )
         

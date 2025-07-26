@@ -18,14 +18,30 @@ from llm_handler import LLMHandler
 from websocket_manager import WebSocketManager
 from config import config, print_config, get_gptsovits_config, get_vad_config
 
-# 尝试导入声纹处理器，如果失败则设为None
+# 配置日志
+logging.basicConfig(
+    level=getattr(logging, config.log_level.upper()),
+    format=config.log_format
+)
+logger = logging.getLogger(__name__)
+
+# 尝试导入改进的声纹处理器，如果失败则尝试导入原始处理器
 try:
-    from voiceprint_processor import SpeechBrainVoiceprintProcessor
+    from voiceprint_processor_improved import ImprovedVoiceprintProcessor
     VOICEPRINT_AVAILABLE = True
+    VOICEPRINT_PROCESSOR_CLASS = ImprovedVoiceprintProcessor
+    logger.info("使用改进的声纹处理器")
 except ImportError as e:
-    logger.warning(f"声纹处理器不可用: {e}")
-    SpeechBrainVoiceprintProcessor = None
-    VOICEPRINT_AVAILABLE = False
+    logger.warning(f"改进的声纹处理器不可用: {e}，尝试导入原始处理器")
+    try:
+        from voiceprint_processor import SpeechBrainVoiceprintProcessor
+        VOICEPRINT_AVAILABLE = True
+        VOICEPRINT_PROCESSOR_CLASS = SpeechBrainVoiceprintProcessor
+        logger.info("使用原始声纹处理器")
+    except ImportError as e2:
+        logger.warning(f"声纹处理器不可用: {e2}")
+        VOICEPRINT_PROCESSOR_CLASS = None
+        VOICEPRINT_AVAILABLE = False
 
 # 尝试导入VAD处理器，如果失败则设为None
 try:
@@ -35,13 +51,6 @@ except ImportError as e:
     logger.warning(f"VAD处理器不可用: {e}")
     VADProcessor = None
     VAD_AVAILABLE = False
-
-# 配置日志
-logging.basicConfig(
-    level=getattr(logging, config.log_level.upper()),
-    format=config.log_format
-)
-logger = logging.getLogger(__name__)
 
 # 尝试导入GPT-SoVITS处理器，如果失败则设为None
 try:
@@ -72,13 +81,26 @@ llm_handler = LLMHandler(
 
 # 初始化声纹处理器
 voiceprint_processor = None
-if VOICEPRINT_AVAILABLE and SpeechBrainVoiceprintProcessor:
+if VOICEPRINT_AVAILABLE and VOICEPRINT_PROCESSOR_CLASS:
     try:
-        voiceprint_processor = SpeechBrainVoiceprintProcessor(
-            threshold=0.7,  # 声纹验证阈值
-            sample_rate=16000,
-            db_path="voiceprint_db.json"
-        )
+        if VOICEPRINT_PROCESSOR_CLASS.__name__ == "ImprovedVoiceprintProcessor":
+            # 使用改进的处理器，降低阈值提高成功率
+            voiceprint_processor = VOICEPRINT_PROCESSOR_CLASS(
+                threshold=0.6,  # 降低阈值提高成功率
+                sample_rate=16000,
+                db_path="voiceprint_db.json",
+                min_audio_duration=2.0,  # 最小音频时长2秒
+                max_audio_duration=30.0,  # 最大音频时长30秒
+                enable_multi_sample=True,  # 启用多样本注册
+                max_samples_per_user=3  # 每个用户最多3个样本
+            )
+        else:
+            # 使用原始处理器
+            voiceprint_processor = VOICEPRINT_PROCESSOR_CLASS(
+                threshold=0.6,  # 降低阈值提高成功率
+                sample_rate=16000,
+                db_path="voiceprint_db.json"
+            )
         logger.info("声纹处理器初始化成功")
     except Exception as e:
         logger.error(f"声纹处理器初始化失败: {e}")
