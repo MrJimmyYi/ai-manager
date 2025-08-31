@@ -1,0 +1,449 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>声纹HTTP接口示例</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+            margin-bottom: 20px;
+        }
+        .section {
+            margin-bottom: 30px;
+            padding: 15px;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+        }
+        .section h3 {
+            margin-top: 0;
+            color: #333;
+        }
+        button {
+            background: #007bff;
+            color: white;
+            border: none;
+            padding: 10px 15px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover {
+            background: #0056b3;
+        }
+        button:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+        }
+        input, textarea {
+            width: 100%;
+            padding: 8px;
+            margin: 5px 0;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            box-sizing: border-box;
+        }
+        .result {
+            background: #f8f9fa;
+            padding: 10px;
+            border-radius: 4px;
+            margin-top: 10px;
+            white-space: pre-wrap;
+            font-family: monospace;
+            font-size: 12px;
+        }
+        .success {
+            color: #28a745;
+        }
+        .error {
+            color: #dc3545;
+        }
+        .info {
+            color: #17a2b8;
+        }
+        .recording {
+            background: #dc3545 !important;
+        }
+        .user-list {
+            max-height: 200px;
+            overflow-y: auto;
+            border: 1px solid #ddd;
+            padding: 10px;
+            background: #f8f9fa;
+        }
+        .user-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 5px 0;
+            border-bottom: 1px solid #eee;
+        }
+        .user-item:last-child {
+            border-bottom: none;
+        }
+    </style>
+</head>
+<body>
+    <h1>声纹HTTP接口示例</h1>
+    
+    <!-- 系统信息 -->
+    <div class="container">
+        <h2>系统信息</h2>
+        <button onclick="getSystemInfo()">获取系统信息</button>
+        <div id="systemInfo" class="result"></div>
+    </div>
+    
+    <!-- 用户管理 -->
+    <div class="container">
+        <h2>用户管理</h2>
+        <div class="section">
+            <h3>获取用户列表</h3>
+            <button onclick="getUserList()">获取用户列表</button>
+            <div id="userList" class="result"></div>
+        </div>
+        
+        <div class="section">
+            <h3>删除用户</h3>
+            <input type="text" id="deleteUserId" placeholder="输入要删除的用户ID">
+            <button onclick="deleteUser()">删除用户</button>
+            <div id="deleteResult" class="result"></div>
+        </div>
+    </div>
+    
+    <!-- 阈值设置 -->
+    <div class="container">
+        <h2>阈值设置</h2>
+        <div class="section">
+            <input type="number" id="thresholdValue" placeholder="阈值 (0.0-1.0)" min="0" max="1" step="0.1" value="0.7">
+            <button onclick="setThreshold()">设置阈值</button>
+            <div id="thresholdResult" class="result"></div>
+        </div>
+    </div>
+    
+    <!-- 声纹注册 -->
+    <div class="container">
+        <h2>声纹注册</h2>
+        <div class="section">
+            <input type="text" id="registerUserId" placeholder="用户ID">
+            <input type="text" id="registerDescription" placeholder="用户描述">
+            <button onclick="startRecording()" id="recordBtn">开始录音</button>
+            <button onclick="stopRecording()" id="stopBtn" disabled>停止录音</button>
+            <button onclick="registerVoiceprint()" id="registerBtn" disabled>注册声纹</button>
+            <div id="registerResult" class="result"></div>
+        </div>
+    </div>
+    
+    <!-- 声纹验证 -->
+    <div class="container">
+        <h2>声纹验证</h2>
+        <div class="section">
+            <button onclick="startVerifyRecording()" id="verifyRecordBtn">开始录音</button>
+            <button onclick="stopVerifyRecording()" id="verifyStopBtn" disabled>停止录音</button>
+            <button onclick="verifyVoiceprint()" id="verifyBtn" disabled>验证声纹</button>
+            <div id="verifyResult" class="result"></div>
+        </div>
+    </div>
+
+    <script>
+        const API_BASE = 'http://localhost:8000/api/voiceprint';
+        let mediaRecorder = null;
+        let audioChunks = [];
+        let isRecording = false;
+        let recordedAudio = null;
+        let verifyAudio = null;
+
+        // 获取系统信息
+        async function getSystemInfo() {
+            try {
+                const response = await fetch(`${API_BASE}/info`);
+                const data = await response.json();
+                document.getElementById('systemInfo').innerHTML = 
+                    `<span class="success">✓ 请求成功</span>\n${JSON.stringify(data, null, 2)}`;
+            } catch (error) {
+                document.getElementById('systemInfo').innerHTML = 
+                    `<span class="error">✗ 请求失败</span>\n${error.message}`;
+            }
+        }
+
+        // 获取用户列表
+        async function getUserList() {
+            try {
+                const response = await fetch(`${API_BASE}/users`);
+                const data = await response.json();
+                
+                let result = `<span class="success">✓ 获取成功</span>\n用户数量: ${data.user_count}\n\n`;
+                
+                if (data.users && data.users.length > 0) {
+                    result += '用户列表:\n';
+                    data.users.forEach(user => {
+                        result += `- ${user.user_id} (${user.description || '无描述'}) - ${user.created_at}\n`;
+                    });
+                } else {
+                    result += '暂无用户';
+                }
+                
+                document.getElementById('userList').innerHTML = result;
+            } catch (error) {
+                document.getElementById('userList').innerHTML = 
+                    `<span class="error">✗ 获取失败</span>\n${error.message}`;
+            }
+        }
+
+        // 删除用户
+        async function deleteUser() {
+            const userId = document.getElementById('deleteUserId').value.trim();
+            if (!userId) {
+                alert('请输入用户ID');
+                return;
+            }
+            
+            try {
+                const response = await fetch(`${API_BASE}/users/${userId}`, {
+                    method: 'DELETE'
+                });
+                const data = await response.json();
+                
+                const result = data.success ? 
+                    `<span class="success">✓ ${data.message}</span>` :
+                    `<span class="error">✗ ${data.message}</span>`;
+                
+                document.getElementById('deleteResult').innerHTML = result;
+                
+                // 刷新用户列表
+                if (data.success) {
+                    getUserList();
+                }
+            } catch (error) {
+                document.getElementById('deleteResult').innerHTML = 
+                    `<span class="error">✗ 删除失败</span>\n${error.message}`;
+            }
+        }
+
+        // 设置阈值
+        async function setThreshold() {
+            const threshold = parseFloat(document.getElementById('thresholdValue').value);
+            if (isNaN(threshold) || threshold < 0 || threshold > 1) {
+                alert('请输入有效的阈值 (0.0-1.0)');
+                return;
+            }
+            
+            try {
+                const response = await fetch(`${API_BASE}/threshold?threshold=${threshold}`, {
+                    method: 'POST'
+                });
+                const data = await response.json();
+                
+                const result = data.success ? 
+                    `<span class="success">✓ ${data.message}</span>` :
+                    `<span class="error">✗ ${data.message}</span>`;
+                
+                document.getElementById('thresholdResult').innerHTML = result;
+            } catch (error) {
+                document.getElementById('thresholdResult').innerHTML = 
+                    `<span class="error">✗ 设置失败</span>\n${error.message}`;
+            }
+        }
+
+        // 开始录音（注册）
+        async function startRecording() {
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                mediaRecorder = new MediaRecorder(stream);
+                audioChunks = [];
+                
+                mediaRecorder.ondataavailable = (event) => {
+                    if (event.data.size > 0) {
+                        audioChunks.push(event.data);
+                    }
+                };
+                
+                mediaRecorder.onstop = async () => {
+                    const audioBlob = new Blob(audioChunks, { type: 'audio/webm' });
+                    recordedAudio = await blobToBase64(audioBlob);
+                    document.getElementById('registerBtn').disabled = false;
+                };
+                
+                mediaRecorder.start();
+                isRecording = true;
+                document.getElementById('recordBtn').disabled = true;
+                document.getElementById('stopBtn').disabled = false;
+                document.getElementById('recordBtn').textContent = '录音中...';
+                document.getElementById('recordBtn').classList.add('recording');
+                
+            } catch (error) {
+                alert('录音失败: ' + error.message);
+            }
+        }
+
+        // 停止录音（注册）
+        function stopRecording() {
+            if (mediaRecorder && isRecording) {
+                mediaRecorder.stop();
+                mediaRecorder.stream.getTracks().forEach(track => track.stop());
+                isRecording = false;
+                document.getElementById('recordBtn').disabled = false;
+                document.getElementById('stopBtn').disabled = true;
+                document.getElementById('recordBtn').textContent = '开始录音';
+                document.getElementById('recordBtn').classList.remove('recording');
+            }
+        }
+
+        // 注册声纹
+        async function registerVoiceprint() {
+            const userId = document.getElementById('registerUserId').value.trim();
+            const description = document.getElementById('registerDescription').value.trim();
+            
+            if (!userId) {
+                alert('请输入用户ID');
+                return;
+            }
+            
+            if (!recordedAudio) {
+                alert('请先录制音频');
+                return;
+            }
+            
+            try {
+                const response = await fetch(`${API_BASE}/register`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/x-www-form-urlencoded',
+                    },
+                    body: new URLSearchParams({
+                        user_id: userId,
+                        description: description,
+                        audio_data: recordedAudio
+                    })
+                });
+                
+                const data = await response.json();
+                
+                const result = data.success ? 
+                    `<span class="success">✓ ${data.message}</span>` :
+                    `<span class="error">✗ ${data.message}</span>`;
+                
+                document.getElementById('registerResult').innerHTML = result;
+                
+                // 刷新用户列表
+                if (data.success) {
+                    getUserList();
+                }
+            } catch (error) {
+                document.getElementById('registerResult').innerHTML = 
+                    `<span class="error">✗ 注册失败</span>\n${error.message}`;
+            }
+        }
+
+        // 开始录音（验证）
+        async function startVerifyRecording() {
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                mediaRecorder = new MediaRecorder(stream);
+                audioChunks = [];
+                
+                mediaRecorder.ondataavailable = (event) => {
+                    if (event.data.size > 0) {
+                        audioChunks.push(event.data);
+                    }
+                };
+                
+                mediaRecorder.onstop = async () => {
+                    const audioBlob = new Blob(audioChunks, { type: 'audio/webm' });
+                    verifyAudio = await blobToBase64(audioBlob);
+                    document.getElementById('verifyBtn').disabled = false;
+                };
+                
+                mediaRecorder.start();
+                isRecording = true;
+                document.getElementById('verifyRecordBtn').disabled = true;
+                document.getElementById('verifyStopBtn').disabled = false;
+                document.getElementById('verifyRecordBtn').textContent = '录音中...';
+                document.getElementById('verifyRecordBtn').classList.add('recording');
+                
+            } catch (error) {
+                alert('录音失败: ' + error.message);
+            }
+        }
+
+        // 停止录音（验证）
+        function stopVerifyRecording() {
+            if (mediaRecorder && isRecording) {
+                mediaRecorder.stop();
+                mediaRecorder.stream.getTracks().forEach(track => track.stop());
+                isRecording = false;
+                document.getElementById('verifyRecordBtn').disabled = false;
+                document.getElementById('verifyStopBtn').disabled = true;
+                document.getElementById('verifyRecordBtn').textContent = '开始录音';
+                document.getElementById('verifyRecordBtn').classList.remove('recording');
+            }
+        }
+
+        // 验证声纹
+        async function verifyVoiceprint() {
+            if (!verifyAudio) {
+                alert('请先录制音频');
+                return;
+            }
+            
+            try {
+                const response = await fetch(`${API_BASE}/verify`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/x-www-form-urlencoded',
+                    },
+                    body: new URLSearchParams({
+                        audio_data: verifyAudio
+                    })
+                });
+                
+                const data = await response.json();
+                
+                let result = '';
+                if (data.success) {
+                    if (data.is_match) {
+                        result = `<span class="success">✓ 验证通过</span>\n相似度: ${data.similarity}\n最佳匹配: ${data.best_match}`;
+                    } else {
+                        result = `<span class="error">✗ 验证失败</span>\n相似度: ${data.similarity}\n阈值: ${data.threshold}`;
+                    }
+                } else {
+                    result = `<span class="error">✗ ${data.message}</span>`;
+                }
+                
+                document.getElementById('verifyResult').innerHTML = result;
+            } catch (error) {
+                document.getElementById('verifyResult').innerHTML = 
+                    `<span class="error">✗ 验证失败</span>\n${error.message}`;
+            }
+        }
+
+        // 辅助函数：Blob转Base64
+        function blobToBase64(blob) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = () => {
+                    const base64 = reader.result.split(',')[1];
+                    resolve(base64);
+                };
+                reader.onerror = reject;
+                reader.readAsDataURL(blob);
+            });
+        }
+
+        // 页面加载时获取系统信息
+        window.addEventListener('load', () => {
+            getSystemInfo();
+            getUserList();
+        });
+    </script>
+</body>
+</html> 
