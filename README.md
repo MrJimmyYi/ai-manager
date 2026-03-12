@@ -2,6 +2,11 @@
 
 一个基于Python的智能语音助手系统，集成了语音识别、自然语言处理、语音合成和声纹识别等功能，提供类似《钢铁侠》中Jarvis的智能管家体验。
 
+## 演示
+
+https://github.com/user-attachments/assets/9da74a86-8dfa-410d-a414-ec60b202beaf
+
+
 ## ✨ 核心特性
 
 ### 🎭 Jarvis管家模式
@@ -213,12 +218,6 @@ uv run isort src/
 - [GPT-SoVITS](https://github.com/RVC-Boss/GPT-SoVITS) - 语音合成
 - [SpeechBrain](https://speechbrain.github.io/) - 声纹识别
 - [Silero VAD](https://github.com/snakers4/silero-vad) - 语音活动检测
-
-## 📞 联系方式
-
-- 项目主页：[GitHub Repository]
-- 问题反馈：[Issues]
-- 功能建议：[Discussions]
 
 ---
 
